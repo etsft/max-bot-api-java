@@ -53,7 +53,6 @@ import ru.max.botapi.model.UpdateList;
 import ru.max.botapi.model.UpdateType;
 import ru.max.botapi.model.UploadEndpoint;
 import ru.max.botapi.model.UploadType;
-import ru.max.botapi.model.UserIdsList;
 import ru.max.botapi.model.VideoAttachmentDetails;
 import ru.max.botapi.testsupport.TestSerializers;
 
@@ -323,8 +322,8 @@ class AdditionalIntegrationTest {
     }
 
     @Test
-    void addMembers_returns429() {
-        stubFor(post(urlPathEqualTo("/chats/123/members"))
+    void sendAction_returns429() {
+        stubFor(post(urlPathEqualTo("/chats/123/actions"))
                 .willReturn(aResponse()
                         .withStatus(429)
                         .withHeader("Content-Type", CONTENT_JSON)
@@ -333,8 +332,8 @@ class AdditionalIntegrationTest {
                                 {"code": "rate_limit", "message": "Too many requests"}
                                 """)));
 
-        UserIdsList ids = new UserIdsList(List.of(111L));
-        assertThatThrownBy(() -> api.addMembers(ids, 123L).execute())
+        ActionRequestBody body = new ActionRequestBody(SenderAction.TYPING_ON);
+        assertThatThrownBy(() -> api.sendAction(body, 123L).execute())
                 .isInstanceOf(MaxRateLimitException.class)
                 .satisfies(ex -> {
                     MaxRateLimitException rle = (MaxRateLimitException) ex;

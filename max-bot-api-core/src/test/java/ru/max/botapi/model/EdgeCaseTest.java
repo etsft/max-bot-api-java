@@ -358,14 +358,6 @@ class EdgeCaseTest {
     }
 
     @Test
-    void userIdsList_defensiveCopy_inputListModification() {
-        var mutableList = new ArrayList<>(List.of(10L, 20L));
-        var ids = new UserIdsList(mutableList);
-        mutableList.add(30L); // modify original
-        assertThat(ids.userIds()).hasSize(2); // record's list is unaffected
-    }
-
-    @Test
     void newMessageBody_defensiveCopy_attachments() {
         var att = new LocationAttachmentRequest(55.0, 37.0);
         var mutableList = new ArrayList<AttachmentRequest>(List.of(att));

@@ -56,7 +56,7 @@ the normal build, so they cannot rot.
 |---|---|---|
 | `MAX_BOT_TOKEN` | yes | Bot access token. Without it every class is skipped. |
 | `MAX_IT_CHAT_ID` | for most tests | Main test chat. The bot must be an administrator. |
-| `MAX_IT_USER_ID` | for membership and direct-message tests | A real user id to add, remove and promote, and to receive one direct message. That account must have started the bot, otherwise the direct-message step reports a skip. |
+| `MAX_IT_USER_ID` | for membership and direct-message tests | A test user to receive one direct message. For admin and removal tests, add this user to the disposable chat as a regular member before the run. That account must have started the bot, otherwise the direct-message step reports a skip. |
 | `MAX_IT_CHAT_LINK` | no | Public chat link or username for `getChatByLink`: `@my_chat`, `my_chat` or `https://max.ru/my_chat`. An invite link (`https://max.ru/join/…`) points at a private chat, which this endpoint cannot resolve, so the test is skipped when one is configured. |
 | `MAX_IT_BASE_URL` | no | Overrides the API base URL. |
 | `MAX_IT_INTERACTIVE` | no | `true` enables the steps that need a human. |
@@ -69,6 +69,7 @@ the normal build, so they cannot rot.
 | `MAX_IT_WEBHOOK_PORT` | no | Local port to bind, default 18080. |
 | `MAX_IT_WEBHOOK_SECRET` | no | Value expected in `X-Max-Bot-Api-Secret`. |
 | `MAX_IT_DESTRUCTIVE` | no | `true` enables the irreversible operations below. |
+| `MAX_IT_REMOVE_MEMBER` | no | Defaults to `false`. With `MAX_IT_DESTRUCTIVE=true`, set this to `true` to remove the prepared test user from the disposable chat. |
 | `MAX_IT_DISPOSABLE_CHAT_ID` | for destructive tests | Chat used for membership, admin and `leaveChat`. |
 | `MAX_IT_DELETABLE_CHAT_ID` | for destructive tests | A second chat for `deleteChat`. See the note below: MAX refuses the call for a bot, so this step reports a skip. |
 
@@ -113,8 +114,8 @@ with MAX's own error message.
 
 `SuccessFalseLiveTest` provokes a refusal from the methods that can answer HTTP 200 with
 `success: false` and checks each one against the raw response: `code()` must be exactly the
-`code` in the body (or `null` when it has none), and a body field beyond `success`, `message`,
-`code`, `failed_user_ids` and `failed_user_details` is printed as a warning. The deterministic
+`code` in the body (or `null` when it has none), and a body field beyond `success`, `message`
+and `code` is printed as a warning. The deterministic
 cases are checked for their answer as well — unpinning with nothing pinned and unsubscribing a
 URL that was never subscribed give `not.found`; editing or deleting a missing message gives some
 code; editing someone else's message gives `access.denied` — and for them a 4xx instead is a
@@ -126,22 +127,26 @@ transport failure fails the scenario in either case: none of them is an answer a
 operation. Every response is printed for diagnosis. If the bot has a webhook subscription that
 does not belong to this suite, only the `subscribe` probe is skipped; the `unsubscribe` check
 and the comparison of subscriptions before and after always run, and the step is then reported
-as skipped. `leaveChat` is not probed, since its success cannot be undone; `addMembers` and
-`removeMember` of a nonexistent user are checked the same way in
+as skipped. The suite skips the `leaveChat` probe because the bot cannot rejoin on its own.
+It checks `removeMember` for a nonexistent user in
 `DestructiveLiveTest`, before it leaves the disposable chat.
 
 ## Destructive operations
 
-`MAX_IT_DESTRUCTIVE=true` enables `addMembers`/`removeMember`, `postAdmins`/`deleteAdmins`,
+`MAX_IT_DESTRUCTIVE=true` enables the negative `removeMember` test, `postAdmins`/`deleteAdmins`,
 `deleteChat` and `leaveChat`. Two throwaway chats are needed rather than one: after `leaveChat`
 the bot has no access left to delete anything, so a single chat cannot verify both endpoints.
 
 The disposable chat is consumed by a successful run — `leaveChat` removes the bot and it cannot
 return on its own — so a repeat run needs a fresh chat, with the bot added as an administrator
-holding `add_remove_members` and `add_admins`. Conditions outside the suite's control are
-reported as skips rather than failures, each naming what to change: a bot that is no longer in
-the disposable chat or lacks a right there, and a user whose privacy settings refuse invitations
-from bots (`add.participant.privacy`).
+holding `add_remove_members` and `add_admins`. Steps that require missing rights or bot membership
+are skipped.
+
+Prepare `MAX_IT_USER_ID` as a regular participant in `MAX_IT_DISPOSABLE_CHAT_ID` before the run.
+The suite promotes and then demotes this account. Only with `MAX_IT_REMOVE_MEMBER=true` does
+it then remove the user without blocking them. Both steps check membership first and skip
+a missing account, bot, owner or administrator. If you opt into removal, you must add the
+test user back yourself before another run.
 
 `deleteChat` is one of those skips in practice. `DELETE /chats/{chatId}` is not in the MAX
 documentation, and it answers `success=false, "Insufficient access rights to perform this

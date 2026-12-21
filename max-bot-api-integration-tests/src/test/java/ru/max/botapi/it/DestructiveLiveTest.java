@@ -25,14 +25,12 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 
 import ru.max.botapi.client.MaxApiException;
-import ru.max.botapi.model.AddMembersResult;
 import ru.max.botapi.model.ChatAdmin;
 import ru.max.botapi.model.ChatAdminsList;
 import ru.max.botapi.model.ChatMember;
 import ru.max.botapi.model.ChatMembersList;
 import ru.max.botapi.model.ChatPermission;
 import ru.max.botapi.model.SimpleQueryResult;
-import ru.max.botapi.model.UserIdsList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings("deprecation") // exercises the endpoints MAX no longer documents
 class DestructiveLiveTest extends LiveTestBase {
 
-    /** No user has this id, so adding or removing them cannot affect anyone. */
+    /** No user has this id, so removing them cannot affect anyone. */
     private static final long MISSING_USER_ID = Long.MAX_VALUE;
 
     /**
@@ -84,6 +82,23 @@ class DestructiveLiveTest extends LiveTestBase {
                 "destructive operations are disabled (set " + IntegrationConfig.DESTRUCTIVE
                         + "=true to run them)");
         chatId = IntegrationConfig.disposableChatId();
+        requireSeparateChats(IntegrationConfig.DISPOSABLE_CHAT_ID, chatId);
+        IntegrationConfig.optional(IntegrationConfig.DELETABLE_CHAT_ID).ifPresent(raw -> {
+            long deletable = Long.parseLong(raw);
+            assertThat(deletable)
+                    .as("%s must differ from %s", IntegrationConfig.DELETABLE_CHAT_ID,
+                            IntegrationConfig.DISPOSABLE_CHAT_ID)
+                    .isNotEqualTo(chatId);
+            requireSeparateChats(IntegrationConfig.DELETABLE_CHAT_ID, deletable);
+        });
+    }
+
+    private static void requireSeparateChats(String variable, long id) {
+        for (String protectedChat : List.of(IntegrationConfig.CHAT_ID, IntegrationConfig.CHANNEL_ID)) {
+            IntegrationConfig.optional(protectedChat).ifPresent(raw ->
+                    assertThat(id).as("%s must differ from %s", variable, protectedChat)
+                            .isNotEqualTo(Long.parseLong(raw)));
+        }
     }
 
     /**
@@ -125,135 +140,87 @@ class DestructiveLiveTest extends LiveTestBase {
                                 : "not an administrator there"));
     }
 
+    /**
+     * Checks the configured account immediately before changing its rights or membership.
+     *
+     * @return the id of a regular member prepared by the operator
+     */
+    private long requireParticipant() {
+        long userId = IntegrationConfig.userId();
+        ChatMembersList found;
+        try {
+            found = api().getMembers(chatId).userIds(List.of(userId)).execute();
+        } catch (MaxApiException e) {
+            if (e.statusCode() == HTTP_NOT_FOUND) {
+                return Assumptions.abort("Test user " + userId + " not found in disposable chat " + chatId);
+            }
+            throw e;
+        }
+        Assumptions.assumeTrue(found.members().stream().anyMatch(member ->
+                        member.userId() == userId && !member.isAdmin() && !member.isOwner() && !member.isBot()),
+                () -> "Add " + IntegrationConfig.USER_ID + " (" + userId + ") as a regular user to "
+                        + IntegrationConfig.DISPOSABLE_CHAT_ID + " (" + chatId + ") before the run");
+        return userId;
+    }
+
     @Test
     @Order(1)
-    @DisplayName("addMembers then removeMember")
+    @DisplayName("postAdmins then deleteAdmins for a prepared participant")
+    void admins() {
+        requireDisposableChat();
+        requireRight(ChatPermission.ADD_ADMINS);
+        long userId = requireParticipant();
+
+        // MAX requires READ_ALL_MESSAGES when granting WRITE.
+        ChatAdmin admin = new ChatAdmin(userId,
+                List.of(ChatPermission.READ_ALL_MESSAGES, ChatPermission.WRITE));
+        SimpleQueryResult promoted = api()
+                .postAdmins(new ChatAdminsList(List.of(admin)), chatId)
+                .execute();
+        assertThat(promoted.success())
+                .withFailMessage("postAdmins failed: %s", promoted.message())
+                .isTrue();
+
+        try {
+            ChatMembersList admins = api().getAdmins(chatId).execute();
+            assertThat(admins.members())
+                    .extracting(ChatMember::userId)
+                    .contains(userId);
+        } finally {
+            SimpleQueryResult demoted = api().deleteAdmins(chatId, userId).execute();
+            assertThat(demoted.success())
+                    .withFailMessage("deleteAdmins failed: %s", demoted.message())
+                    .isTrue();
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("removeMember removes the prepared user without blocking them")
     void membership() {
+        Assumptions.assumeTrue(IntegrationConfig.removeMember(),
+                "removing the test user requires " + IntegrationConfig.REMOVE_MEMBER + "=true");
         requireDisposableChat();
         requireRight(ChatPermission.ADD_REMOVE_MEMBERS);
-        long userId = IntegrationConfig.userId();
+        long userId = requireParticipant();
 
-        AddMembersResult added = api()
-                .addMembers(new UserIdsList(List.of(userId)), chatId)
-                .execute();
-        // A user who blocks invitations comes back as a reported failure rather than an
-        // exception (add.participant.privacy). That is the user's setting, not a library
-        // defect, and removeMember would only fail after it, so the case is skipped instead.
-        Assumptions.assumeTrue(added.success(),
-                () -> "addMembers was refused by MAX: " + added.failedUserDetails()
-                        + " — user " + userId + " does not accept invitations from this bot");
-
-        SimpleQueryResult removed = api().removeMember(chatId, userId)
-                .block(false)
-                .execute();
-
+        SimpleQueryResult removed = api().removeMember(chatId, userId).block(false).execute();
         assertThat(removed.success())
                 .withFailMessage("removeMember failed: %s", removed.message())
                 .isTrue();
     }
 
     @Test
-    @Order(2)
-    @DisplayName("postAdmins then deleteAdmins")
-    void admins() {
-        requireDisposableChat();
-        requireRight(ChatPermission.ADD_ADMINS);
-        long userId = IntegrationConfig.userId();
-
-        // Only a participant can be promoted, and the step before this one ends by removing
-        // that very user — so membership is established here rather than assumed.
-        boolean invited = ensureParticipant(userId);
-        try {
-            // READ_ALL_MESSAGES is not optional company for WRITE: the API rejects the write
-            // right unless the member holds or is granted it in the same call.
-            ChatAdmin admin = new ChatAdmin(userId,
-                    List.of(ChatPermission.READ_ALL_MESSAGES, ChatPermission.WRITE));
-
-            SimpleQueryResult promoted = api()
-                    .postAdmins(new ChatAdminsList(List.of(admin)), chatId)
-                    .execute();
-            assertThat(promoted.success())
-                    .withFailMessage("postAdmins failed: %s", promoted.message())
-                    .isTrue();
-
-            ChatMembersList admins = api().getAdmins(chatId).execute();
-            assertThat(admins.members())
-                    .extracting(ChatMember::userId)
-                    .contains(userId);
-
-            SimpleQueryResult demoted = api().deleteAdmins(chatId, userId).execute();
-            assertThat(demoted.success())
-                    .withFailMessage("deleteAdmins failed: %s", demoted.message())
-                    .isTrue();
-        } finally {
-            if (invited) {
-                cleanUpResult("remove member " + userId, () -> api()
-                        .removeMember(chatId, userId).block(false).execute());
-            }
-        }
-    }
-
-    /**
-     * Makes sure the user is in the chat, adding them if the previous step took them out.
-     *
-     * @param userId the user to promote afterwards
-     * @return {@code true} if this call added them, so the caller has to take them back out
-     */
-    private boolean ensureParticipant(long userId) {
-        ChatMembersList found = api().getMembers(chatId)
-                .userIds(List.of(userId))
-                .execute();
-        if (found.members() != null && !found.members().isEmpty()) {
-            return false;
-        }
-
-        AddMembersResult added = api()
-                .addMembers(new UserIdsList(List.of(userId)), chatId)
-                .execute();
-        Assumptions.assumeTrue(added.success(),
-                () -> "user " + userId + " has to be in the chat to be promoted, and addMembers "
-                        + "was refused by MAX: " + added.failedUserDetails());
-        return true;
-    }
-
-    @Test
     @Order(3)
-    @DisplayName("addMembers and removeMember of a missing user answer success=false")
+    @DisplayName("removeMember of a missing user answers success=false")
     void membershipOfMissingUser() {
-        // Before leaveChat, which takes the bot out of the disposable chat for good.
         requireDisposableChat();
         requireRight(ChatPermission.ADD_REMOVE_MEMBERS);
+        SimpleQueryResult removed = RefusalChecks.probe(
+                "removeMember(" + MISSING_USER_ID + ") from " + chatId,
+                () -> api().removeMember(chatId, MISSING_USER_ID).block(false).execute());
 
-        AddMembersResult added = RefusalChecks.probe(
-                "addMembers(" + MISSING_USER_ID + ") to " + chatId,
-                () -> api().addMembers(new UserIdsList(List.of(MISSING_USER_ID)), chatId)
-                        .execute());
-        try {
-            // As MAX answers it: success=false, no code or message, the user in failed_user_ids
-            // with add.participant.not.found.
-            assertThat(added)
-                    .as("addMembers of a missing user threw instead of answering; see the output")
-                    .isNotNull();
-            assertThat(added.success()).as("addMembers of a missing user: success").isFalse();
-            assertThat(added.failedUserIds()).as("failedUserIds").contains(MISSING_USER_ID);
-            assertThat(added.failedUserDetails())
-                    .as("failedUserDetails")
-                    .anySatisfy(failure -> {
-                        assertThat(failure.errorCode()).isEqualTo("add.participant.not.found");
-                        assertThat(failure.userIds()).contains(MISSING_USER_ID);
-                    });
-
-            SimpleQueryResult removed = RefusalChecks.probe(
-                    "removeMember(" + MISSING_USER_ID + ") from " + chatId,
-                    () -> api().removeMember(chatId, MISSING_USER_ID).block(false).execute());
-
-            RefusalChecks.assertRefusedWithCode(removed, "removeMember of a missing user");
-        } finally {
-            if (added != null && added.success()) {
-                cleanUpResult("remove member " + MISSING_USER_ID, () -> api()
-                        .removeMember(chatId, MISSING_USER_ID).block(false).execute());
-            }
-        }
+        RefusalChecks.assertRefusedWithCode(removed, "removeMember of a missing user");
     }
 
     @Test

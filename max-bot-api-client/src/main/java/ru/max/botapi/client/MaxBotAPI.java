@@ -18,7 +18,6 @@ package ru.max.botapi.client;
 
 import java.util.Objects;
 
-import ru.max.botapi.client.queries.AddMembersQuery;
 import ru.max.botapi.client.queries.AnswerOnCallbackQuery;
 import ru.max.botapi.client.queries.DeleteAdminsQuery;
 import ru.max.botapi.client.queries.DeleteChatQuery;
@@ -66,7 +65,6 @@ import ru.max.botapi.model.NewMessageBody;
 import ru.max.botapi.model.PinMessageBody;
 import ru.max.botapi.model.SubscriptionRequestBody;
 import ru.max.botapi.model.UploadType;
-import ru.max.botapi.model.UserIdsList;
 
 /**
  * High-level facade for the MAX Bot API.
@@ -269,21 +267,6 @@ public class MaxBotAPI implements AutoCloseable {
      */
     public GetMembersQuery getMembers(long chatId) {
         return new GetMembersQuery(client, chatId);
-    }
-
-    /**
-     * Returns a query for {@code POST /chats/{chatId}/members} that adds members to a chat.
-     *
-     * @param userIds the list of user IDs to add; must not be {@code null}
-     * @param chatId  the chat identifier
-     * @return an {@link AddMembersQuery}
-     *
-     * @deprecated {@code POST /chats/{chatId}/members} has been restricted since 9 September
-     *             2026 and is removed on 30 September 2026.
-     */
-    @Deprecated
-    public AddMembersQuery addMembers(UserIdsList userIds, long chatId) {
-        return new AddMembersQuery(client, userIds, chatId);
     }
 
     /**

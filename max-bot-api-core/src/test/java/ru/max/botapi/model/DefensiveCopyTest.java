@@ -96,16 +96,6 @@ class DefensiveCopyTest {
     }
 
     @Test
-    void userIdsList_defensiveCopy() {
-        var mutable = new ArrayList<>(List.of(10L, 20L));
-        var ids = new UserIdsList(mutable);
-        mutable.clear();
-        assertThat(ids.userIds()).containsExactly(10L, 20L);
-        assertThatThrownBy(() -> ids.userIds().add(30L))
-                .isInstanceOf(UnsupportedOperationException.class);
-    }
-
-    @Test
     void keyboardPayload_defensiveCopy() {
         var btn = new CallbackButton("Click", "cb1", null);
         List<Button> row = new ArrayList<>(List.of(btn));

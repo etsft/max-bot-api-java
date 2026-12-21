@@ -16,7 +16,6 @@
 
 package ru.max.botapi.model;
 
-import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -170,39 +169,6 @@ class CommentTypesTest {
     @Test
     void botCommandsResult_nullCommands_staysNull() {
         assertThat(new BotCommandsResult(null).commands()).isNull();
-    }
-
-    @Test
-    void addMembersResult_carriesTheErrorMessage() {
-        var result = new AddMembersResult(false, "some users could not be added",
-                List.of(7L), List.of(new AddMemberFailure("privacy", List.of(7L))));
-
-        assertThat(result.message()).isEqualTo("some users could not be added");
-        assertThat(result.failedUserIds()).containsExactly(7L);
-        assertThat(result.failedUserDetails()).hasSize(1);
-    }
-
-    @Test
-    void addMembersResult_nullCollections_stayNull() {
-        var result = new AddMembersResult(true, null, null, null);
-        assertThat(result.failedUserIds()).isNull();
-        assertThat(result.failedUserDetails()).isNull();
-        assertThat(result.message()).isNull();
-    }
-
-    @Test
-    void addMembersResult_fourArgConstructorLeavesCodeNull() {
-        var result = new AddMembersResult(true, null, null, null);
-        assertThat(result.code()).isNull();
-        assertThat(result).isEqualTo(new AddMembersResult(true, null, null, null, null));
-    }
-
-    @Test
-    void addMembersResult_canonicalConstructorKeepsCodeAndDropsNullElements() {
-        var result = new AddMembersResult(false, "denied", "chat.denied",
-                Arrays.asList(7L, null), null);
-        assertThat(result.code()).isEqualTo("chat.denied");
-        assertThat(result.failedUserIds()).containsExactly(7L);
     }
 
     @Test

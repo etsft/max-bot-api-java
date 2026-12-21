@@ -24,12 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import ru.max.botapi.core.MaxSerializer;
 import ru.max.botapi.core.TypeReference;
 import ru.max.botapi.jackson.JacksonMaxSerializer;
 import ru.max.botapi.model.ActionRequestBody;
-import ru.max.botapi.model.AddMembersResult;
 import ru.max.botapi.model.Attachment;
 import ru.max.botapi.model.AttachmentRequest;
 import ru.max.botapi.model.BotInfo;
@@ -60,7 +60,6 @@ import ru.max.botapi.model.UnknownUpdate;
 import ru.max.botapi.model.Update;
 import ru.max.botapi.model.UpdateList;
 import ru.max.botapi.model.User;
-import ru.max.botapi.model.UserIdsList;
 import ru.max.botapi.model.VideoAttachmentDetails;
 import ru.max.botapi.model.VideoUrls;
 
@@ -91,7 +90,6 @@ class SerializerParityTest {
                 fixture("message-with-attachments.json", Message.class),
                 fixture("new-message-body.json", NewMessageBody.class),
                 fixture("simple-result-failure.json", SimpleQueryResult.class),
-                fixture("add-members-not-found.json", AddMembersResult.class),
                 fixture("attachments/audio.json", Attachment.class),
                 fixture("attachments/contact.json", Attachment.class),
                 fixture("attachments/file.json", Attachment.class),
@@ -149,7 +147,6 @@ class SerializerParityTest {
                 Arguments.of("{\"views\":1.5}", MessageStat.class),
                 Arguments.of("{\"views\":\"\"}", MessageStat.class),
                 Arguments.of("{\"token\":\"t\",\"width\":\"\",\"height\":7.9}", VideoAttachmentDetails.class),
-                Arguments.of("{\"user_ids\":[1.5,\"7\",3]}", UserIdsList.class),
                 Arguments.of(chat.formatted("\"participants_count\":2.5,\"messages_count\":\"\","
                         + "\"participants\":{\"a\":1.5,\"b\":\"3\"}"), Chat.class),
                 // booleans
@@ -283,8 +280,6 @@ class SerializerParityTest {
                         AttachmentRequest.class),
                 Arguments.of("{\"type\":\"location\",\"latitude\":true,\"longitude\":0}",
                         AttachmentRequest.class),
-                Arguments.of("{\"user_ids\":[\"\"]}", UserIdsList.class),
-                Arguments.of("{\"user_ids\":[null]}", UserIdsList.class),
                 Arguments.of("{\"chat_id\":1,\"type\":\"chat\",\"status\":\"active\","
                         + "\"participants\":{\"a\":\"\"}}", Chat.class),
                 Arguments.of(location.formatted("\" -Infinity \""), AttachmentRequest.class),
@@ -362,6 +357,13 @@ class SerializerParityTest {
     @MethodSource("models")
     void modelsSerializeAlike(Object model) {
         assertThatJson(GSON.serialize(model)).isEqualTo(JACKSON.serialize(model));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[1.5,\"7\",3]", "[\"\"]", "[null]"})
+    void longListsCoerceElementsAlike(String json) {
+        var listType = new TypeReference<List<Long>>() { };
+        assertThat(GSON.deserialize(json, listType)).isEqualTo(JACKSON.deserialize(json, listType));
     }
 
     @ParameterizedTest

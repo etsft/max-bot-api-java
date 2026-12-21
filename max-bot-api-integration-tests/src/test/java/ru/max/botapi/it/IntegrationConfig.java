@@ -61,6 +61,9 @@ public final class IntegrationConfig {
     /** Set to {@code true} to enable irreversible operations on the disposable chat. */
     public static final String DESTRUCTIVE = "MAX_IT_DESTRUCTIVE";
 
+    /** Separate opt-in to remove the prepared test user from the disposable chat. */
+    public static final String REMOVE_MEMBER = "MAX_IT_REMOVE_MEMBER";
+
     /** Throwaway chat for membership, admin and leave operations. */
     public static final String DISPOSABLE_CHAT_ID = "MAX_IT_DISPOSABLE_CHAT_ID";
 
@@ -251,6 +254,15 @@ public final class IntegrationConfig {
      */
     public static boolean destructive() {
         return flag(DESTRUCTIVE);
+    }
+
+    /**
+     * Returns whether removal of the test user is enabled.
+     *
+     * @return {@code true} if {@value #REMOVE_MEMBER} is {@code true}
+     */
+    public static boolean removeMember() {
+        return flag(REMOVE_MEMBER);
     }
 
     /**

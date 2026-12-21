@@ -57,9 +57,8 @@ import static ru.max.botapi.it.RefusalChecks.probe;
  * Checks what MAX answers when an operation is refused with HTTP 200 and {@code success:false}.
  *
  * <p>Schema 0.0.34 says that such a response now carries a machine-readable {@code code}, and
- * the changelog names nine methods. This class provokes a refusal from each of them except
- * {@code leaveChat}, whose success cannot be undone, and {@code addMembers} and
- * {@code removeMember}, which need the disposable chat and are checked in
+ * this class probes the affected methods except {@code leaveChat}, whose success cannot
+ * be undone, and {@code removeMember}, which needs the disposable chat and is checked in
  * {@link DestructiveLiveTest} before the bot leaves it. Every response is printed for diagnosis,
  * and every {@code success:false} result is checked against its raw body by
  * {@link RefusalChecks}.</p>

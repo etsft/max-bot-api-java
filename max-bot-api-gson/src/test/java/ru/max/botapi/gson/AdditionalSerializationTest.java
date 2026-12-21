@@ -24,8 +24,6 @@ import org.junit.jupiter.api.Test;
 
 import ru.max.botapi.core.TypeReference;
 import ru.max.botapi.model.ActionRequestBody;
-import ru.max.botapi.model.AddMemberFailure;
-import ru.max.botapi.model.AddMembersResult;
 import ru.max.botapi.model.Attachment;
 import ru.max.botapi.model.AttachmentRequest;
 import ru.max.botapi.model.AudioAttachment;
@@ -78,7 +76,6 @@ import ru.max.botapi.model.UpdateList;
 import ru.max.botapi.model.UpdateType;
 import ru.max.botapi.model.UploadEndpoint;
 import ru.max.botapi.model.User;
-import ru.max.botapi.model.UserIdsList;
 import ru.max.botapi.model.VideoAttachment;
 import ru.max.botapi.model.VideoAttachmentDetails;
 import ru.max.botapi.model.VideoAttachmentRequest;
@@ -423,14 +420,6 @@ class AdditionalSerializationTest {
             assertThatJson(json).node("action").isEqualTo("typing_on");
             ActionRequestBody deserialized = serializer.deserialize(json, ActionRequestBody.class);
             assertThat(deserialized.action()).isEqualTo(SenderAction.TYPING_ON);
-        }
-
-        @Test
-        void userIdsList_roundTrip() {
-            var ids = new UserIdsList(List.of(111L, 222L, 333L));
-            String json = serializer.serialize(ids);
-            UserIdsList deserialized = serializer.deserialize(json, UserIdsList.class);
-            assertThat(deserialized.userIds()).containsExactly(111L, 222L, 333L);
         }
     }
 
@@ -850,61 +839,6 @@ class AdditionalSerializationTest {
             String json = serializer.serialize(result);
             assertThatJson(json).node("code").isEqualTo("chat.denied");
             assertThat(serializer.deserialize(json, SimpleQueryResult.class)).isEqualTo(result);
-        }
-    }
-
-    // ===== AddMembersResult variations =====
-
-    @Nested
-    class AddMembersResultVariations {
-
-        @Test
-        void addMembersResult_withCode() {
-            // The shape MAX answers removeMember with; schema 0.0.34 gives addMembers the same field.
-            String json = """
-                    {"success": false,
-                     "message": "The user has already been deleted or you do not have sufficient rights",
-                     "code": "chat.denied"}
-                    """;
-            AddMembersResult result = serializer.deserialize(json, AddMembersResult.class);
-            assertThat(result.success()).isFalse();
-            assertThat(result.code()).isEqualTo("chat.denied");
-            assertThat(result.message()).startsWith("The user has already been deleted");
-            assertThat(result.failedUserIds()).isNull();
-            assertThat(result.failedUserDetails()).isNull();
-        }
-
-        @Test
-        void addMembersResult_failureWithoutCode_fromFixture() {
-            // Recorded from POST /chats/{chatId}/members with a user id nobody has:
-            // success=false with neither code nor message.
-            String json = FixtureLoader.loadFixture("add-members-not-found.json");
-            AddMembersResult result = serializer.deserialize(json, AddMembersResult.class);
-            assertThat(result.success()).isFalse();
-            assertThat(result.code()).isNull();
-            assertThat(result.message()).isNull();
-            assertThat(result.failedUserIds()).containsExactly(Long.MAX_VALUE);
-            assertThat(result.failedUserDetails()).singleElement()
-                    .satisfies(f -> assertThat(f.errorCode()).isEqualTo("add.participant.not.found"));
-        }
-
-        @Test
-        void addMembersResult_explicitNullCode() {
-            String json = """
-                    {"success": false, "message": null, "code": null, "failed_user_ids": []}
-                    """;
-            AddMembersResult result = serializer.deserialize(json, AddMembersResult.class);
-            assertThat(result.code()).isNull();
-            assertThat(result.failedUserIds()).isEmpty();
-        }
-
-        @Test
-        void addMembersResult_withCode_roundTrip() {
-            var result = new AddMembersResult(false, "Error", "chat.denied",
-                    List.of(7L), List.of(new AddMemberFailure("add.participant.privacy", List.of(7L))));
-            String json = serializer.serialize(result);
-            assertThatJson(json).node("code").isEqualTo("chat.denied");
-            assertThat(serializer.deserialize(json, AddMembersResult.class)).isEqualTo(result);
         }
     }
 }

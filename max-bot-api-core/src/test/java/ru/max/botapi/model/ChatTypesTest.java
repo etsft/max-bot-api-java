@@ -102,10 +102,4 @@ class ChatTypesTest {
         assertThat(pin.messageId()).isEqualTo("mid123");
         assertThat(pin.notifyRecipients()).isTrue();
     }
-
-    @Test
-    void userIdsList_construction() {
-        var ids = new UserIdsList(List.of(10L, 20L));
-        assertThat(ids.userIds()).containsExactly(10L, 20L);
-    }
 }

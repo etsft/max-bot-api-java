@@ -16,8 +16,6 @@
 
 package ru.max.botapi.it;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -29,7 +27,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import ru.max.botapi.client.MaxApiException;
 import ru.max.botapi.client.MaxRateLimitException;
-import ru.max.botapi.model.AddMembersResult;
 import ru.max.botapi.model.SimpleQueryResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,8 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 final class RefusalChecks {
 
     /** Every field a {@code success:false} body may carry, per schema 0.0.34. */
-    static final Set<String> FAILURE_FIELDS =
-            Set.of("success", "message", "code", "failed_user_ids", "failed_user_details");
+    static final Set<String> FAILURE_FIELDS = Set.of("success", "message", "code");
 
     private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
@@ -139,17 +135,7 @@ final class RefusalChecks {
      * @param scenario what was probed, for the failure message
      */
     private static void assertMatchesRawBody(Object result, String scenario) {
-        String code;
-        String message;
-        AddMembersResult members = null;
-        if (result instanceof SimpleQueryResult r && !r.success()) {
-            code = r.code();
-            message = r.message();
-        } else if (result instanceof AddMembersResult r && !r.success()) {
-            code = r.code();
-            message = r.message();
-            members = r;
-        } else {
+        if (!(result instanceof SimpleQueryResult response) || response.success()) {
             return;
         }
         String raw = RecordingTransport.lastBody();
@@ -168,21 +154,10 @@ final class RefusalChecks {
                     + ", which the model does not know");
         }
 
-        assertThat(code).as("%s: code() against body %s", scenario, raw)
+        assertThat(response.code()).as("%s: code() against body %s", scenario, raw)
                 .isEqualTo(text(root.get("code")));
-        assertThat(message).as("%s: message() against body %s", scenario, raw)
+        assertThat(response.message()).as("%s: message() against body %s", scenario, raw)
                 .isEqualTo(text(root.get("message")));
-        if (members != null) {
-            assertThat(members.failedUserIds())
-                    .as("%s: failedUserIds() against body %s", scenario, raw)
-                    .isEqualTo(longs(root.get("failed_user_ids")));
-            List<String> details = members.failedUserDetails() == null ? null
-                    : members.failedUserDetails().stream()
-                            .map(f -> f.errorCode() + " " + f.userIds())
-                            .toList();
-            assertThat(details).as("%s: failedUserDetails() against body %s", scenario, raw)
-                    .isEqualTo(details(root.get("failed_user_details")));
-        }
     }
 
     /**
@@ -195,57 +170,12 @@ final class RefusalChecks {
         return node == null || node.isNull() ? null : node.asString();
     }
 
-    /**
-     * Reads an array of ids the way the model does: absent or {@code null} is {@code null},
-     * and {@code null} elements are dropped.
-     *
-     * @param node the array, or {@code null} if absent
-     * @return the ids, or {@code null}
-     */
-    private static List<Long> longs(JsonNode node) {
-        if (node == null || node.isNull()) {
-            return null;
-        }
-        List<Long> ids = new ArrayList<>();
-        for (JsonNode element : node) {
-            if (!element.isNull()) {
-                ids.add(element.asLong());
-            }
-        }
-        return ids;
-    }
-
-    /**
-     * Renders {@code failed_user_details} as {@code "<error_code> <user_ids>"} per entry, the
-     * same way {@link #assertMatchesRawBody} renders the model's entries.
-     *
-     * @param node the array, or {@code null} if absent
-     * @return one string per entry, or {@code null}
-     */
-    private static List<String> details(JsonNode node) {
-        if (node == null || node.isNull()) {
-            return null;
-        }
-        List<String> details = new ArrayList<>();
-        for (JsonNode element : node) {
-            if (!element.isNull()) {
-                details.add(text(element.get("error_code")) + " " + longs(element.get("user_ids")));
-            }
-        }
-        return details;
-    }
-
     private static void printWire() {
         System.out.println("    HTTP " + RecordingTransport.lastStatus());
         System.out.println("    body: " + RecordingTransport.lastBody());
     }
 
     private static String describe(Object result) {
-        if (result instanceof AddMembersResult r) {
-            return "success=" + r.success() + " code=" + r.code() + " message=" + r.message()
-                    + " failedUserIds=" + r.failedUserIds()
-                    + " failedUserDetails=" + r.failedUserDetails();
-        }
         if (result instanceof SimpleQueryResult r) {
             return "success=" + r.success() + " code=" + r.code() + " message=" + r.message();
         }

@@ -704,10 +704,10 @@ MAX отказывает в операции одним из двух спосо
 
 | Ответ | Что вы получаете | Где код |
 |---|---|---|
-| HTTP 200, `{"success": false, ...}` | обычный результат, без исключения | `SimpleQueryResult.code()`, `AddMembersResult.code()` |
+| HTTP 200, `{"success": false, ...}` | обычный результат, без исключения | `SimpleQueryResult.code()` |
 | HTTP 4xx | выбрасывается `MaxApiException` | `MaxApiException.errorCode()` |
 
-Любой метод, возвращающий `SimpleQueryResult`, — например `subscribe`/`unsubscribe`, `pinMessage`/`unpinMessage`, `sendAction`, `editMessage`/`deleteMessage`, `answerOnCallback`, `postAdmins`/`deleteAdmins`, `removeMember`, `leaveChat`, `deleteChat`, `editComment`/`deleteComment`, — а также `addMembers` могут ответить HTTP 200 с `success: false`, поэтому всегда проверяйте `success()`. Причину определяйте по машиночитаемому коду, а не по тексту сообщения: текст может измениться. Коды, которые встречались у MAX: `not.found` (например, открепление, когда ничего не закреплено, или отписка URL, на который бот не подписан), `chat.denied`, `access.denied` (редактирование чужого сообщения) и, при HTTP 400, `proto.payload` (недопустимое поле запроса). `code()` может быть `null` и при `success: false`: `addMembers` сообщает о том, что не удалось добавить отдельных пользователей (некоторых или всех), только через `failedUserIds()` и `failedUserDetails()`.
+Любой метод, возвращающий `SimpleQueryResult`, — например `subscribe`/`unsubscribe`, `pinMessage`/`unpinMessage`, `sendAction`, `editMessage`/`deleteMessage`, `answerOnCallback`, `postAdmins`/`deleteAdmins`, `removeMember`, `leaveChat`, `deleteChat`, `editComment`/`deleteComment` — может ответить HTTP 200 с `success: false`, поэтому всегда проверяйте `success()`. Причину определяйте по машиночитаемому коду, а не по тексту сообщения: текст может измениться. Коды, которые встречались у MAX: `not.found` (например, открепление, когда ничего не закреплено, или отписка URL, на который бот не подписан), `chat.denied`, `access.denied` (редактирование чужого сообщения) и, при HTTP 400, `proto.payload` (недопустимое поле запроса). `code()` может быть `null` и при `success: false`.
 
 ```java
 SimpleQueryResult result = api.unpinMessage(chatId).execute();

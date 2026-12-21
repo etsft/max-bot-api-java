@@ -28,8 +28,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import ru.max.botapi.core.MaxSerializer;
 import ru.max.botapi.model.ActionRequestBody;
-import ru.max.botapi.model.AddMemberFailure;
-import ru.max.botapi.model.AddMembersResult;
 import ru.max.botapi.model.BotInfo;
 import ru.max.botapi.model.BotPatch;
 import ru.max.botapi.model.CallbackAnswer;
@@ -53,7 +51,6 @@ import ru.max.botapi.model.SubscriptionRequestBody;
 import ru.max.botapi.model.UpdateList;
 import ru.max.botapi.model.UploadEndpoint;
 import ru.max.botapi.model.UploadType;
-import ru.max.botapi.model.UserIdsList;
 import ru.max.botapi.model.VideoAttachmentDetails;
 import ru.max.botapi.testsupport.TestSerializers;
 
@@ -301,81 +298,6 @@ class MaxBotAPITest {
         assertThat(list).isNotNull();
         assertThat(list.members()).hasSize(1);
         assertThat(list.members().get(0).userId()).isEqualTo(99001L);
-    }
-
-    @Test
-    void addMembers_success() {
-        stubFor(post(urlPathEqualTo("/chats/123/members"))
-                .withHeader(AUTH_HEADER, equalTo(TOKEN))
-                .willReturn(aResponse()
-                        .withHeader("Content-Type", CONTENT_JSON)
-                        .withBody("{\"success\": true}")));
-
-        UserIdsList ids = new UserIdsList(List.of(111L, 222L));
-        AddMembersResult result = api.addMembers(ids, 123L).execute();
-
-        assertThat(result.success()).isTrue();
-        assertThat(result.failedUserIds()).isNull();
-        assertThat(result.failedUserDetails()).isNull();
-    }
-
-    @Test
-    void addMembers_partialFailure_privacySettings() {
-        String body = "{\"success\":false,"
-                + "\"failed_user_ids\":[217690268],"
-                + "\"failed_user_details\":[{"
-                + "\"error_code\":\"add.participant.privacy\","
-                + "\"user_ids\":[217690268]}]}";
-        stubFor(post(urlPathEqualTo("/chats/123/members"))
-                .withHeader(AUTH_HEADER, equalTo(TOKEN))
-                .willReturn(aResponse()
-                        .withHeader("Content-Type", CONTENT_JSON)
-                        .withBody(body)));
-
-        UserIdsList ids = new UserIdsList(List.of(217690268L));
-        AddMembersResult result = api.addMembers(ids, 123L).execute();
-
-        assertThat(result.success()).isFalse();
-        assertThat(result.failedUserIds()).containsExactly(217690268L);
-        assertThat(result.failedUserDetails()).hasSize(1);
-        AddMemberFailure failure = result.failedUserDetails().get(0);
-        assertThat(failure.errorCode()).isEqualTo("add.participant.privacy");
-        assertThat(failure.userIds()).containsExactly(217690268L);
-    }
-
-    @Test
-    void addMembers_failureWithoutCode_userNotFound() {
-        // Recorded from MAX: success=false carries neither code nor message here.
-        stubFor(post(urlPathEqualTo("/chats/123/members"))
-                .withHeader(AUTH_HEADER, equalTo(TOKEN))
-                .willReturn(aResponse()
-                        .withHeader("Content-Type", CONTENT_JSON)
-                        .withBody(loadFixture("add-members-not-found.json"))));
-
-        AddMembersResult result = api.addMembers(new UserIdsList(List.of(Long.MAX_VALUE)), 123L)
-                .execute();
-
-        assertThat(result.success()).isFalse();
-        assertThat(result.code()).isNull();
-        assertThat(result.message()).isNull();
-        assertThat(result.failedUserDetails()).singleElement()
-                .satisfies(f -> assertThat(f.errorCode()).isEqualTo("add.participant.not.found"));
-    }
-
-    @Test
-    void addMembers_refusedWithCode() {
-        // The body MAX answers removeMember with; addMembers shares the result schema.
-        stubFor(post(urlPathEqualTo("/chats/123/members"))
-                .withHeader(AUTH_HEADER, equalTo(TOKEN))
-                .willReturn(aResponse()
-                        .withHeader("Content-Type", CONTENT_JSON)
-                        .withBody("{\"success\":false,\"message\":\"The user has already been "
-                                + "deleted or you do not have sufficient rights\",\"code\":\"chat.denied\"}")));
-
-        AddMembersResult result = api.addMembers(new UserIdsList(List.of(111L)), 123L).execute();
-
-        assertThat(result.success()).isFalse();
-        assertThat(result.code()).isEqualTo("chat.denied");
     }
 
     @Test
