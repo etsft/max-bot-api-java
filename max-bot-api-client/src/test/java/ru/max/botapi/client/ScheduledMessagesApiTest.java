@@ -32,6 +32,8 @@ import ru.max.botapi.model.ScheduledMessage;
 import ru.max.botapi.testsupport.TestSerializers;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
@@ -39,6 +41,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
@@ -240,5 +243,70 @@ class ScheduledMessagesApiTest {
         return findAll(postRequestedFor(urlPathEqualTo(PATH))).stream()
                 .map(request -> UUID.fromString(request.getHeader(KEY_HEADER)))
                 .toList();
+    }
+
+    @Test
+    void reschedulesClearsAttachmentsAndCancelsUsingTheNewId() {
+        stubFor(put(urlPathEqualTo(PATH))
+                .withHeader("Authorization", equalTo(TOKEN))
+                .withHeader(KEY_HEADER, absent())
+                .withQueryParam("message_id", equalTo("mid.original"))
+                .withRequestBody(equalToJson("""
+                        {"text":"Tomorrow","attachments":[],"scheduled_at":1800000000000}
+                        """))
+                .willReturn(aResponse().withBody(MESSAGE)));
+        stubFor(delete(urlPathEqualTo(PATH))
+                .withHeader("Authorization", equalTo(TOKEN))
+                .withHeader(KEY_HEADER, absent())
+                .withQueryParam("message_id", equalTo("mid.scheduled"))
+                .willReturn(aResponse().withBody("{\"success\":true}")));
+
+        var body = NewScheduledMessageBody.from(NewMessageBody.text("Tomorrow").withAttachments(), 1800000000000L);
+        var edited = api.editScheduledMessage(body, "mid.original").execute();
+
+        assertThat(edited.scheduledAt()).isEqualTo(1800000000000L);
+        assertThat(edited.body().mid()).isEqualTo("mid.scheduled");
+        assertThat(api.deleteScheduledMessage(edited.body().mid()).enqueue().join().success()).isTrue();
+    }
+
+    @Test
+    void editAndDeleteRequireMessageId() {
+        assertThatNullPointerException().isThrownBy(() -> api.editScheduledMessage(null, "mid.scheduled"));
+        assertThatNullPointerException().isThrownBy(() -> api.editScheduledMessage(BODY, null));
+        assertThatNullPointerException().isThrownBy(() -> api.deleteScheduledMessage(null));
+        assertThatIllegalArgumentException().isThrownBy(() -> api.editScheduledMessage(BODY, " "));
+        assertThatIllegalArgumentException().isThrownBy(() -> api.deleteScheduledMessage(""));
+    }
+
+    @Test
+    void editAndDeleteExposeApiErrors() {
+        stubFor(put(urlPathEqualTo(PATH))
+                .withQueryParam("message_id", equalTo("mid.1"))
+                .willReturn(aResponse().withStatus(400).withBody("{\"code\":\"proto.payload\"}")));
+        stubFor(delete(urlPathEqualTo(PATH))
+                .withQueryParam("message_id", equalTo("mid.1"))
+                .willReturn(aResponse().withStatus(404).withBody("{\"code\":\"not.found\"}")));
+
+        assertThatThrownBy(() -> api.editScheduledMessage(BODY, "mid.1").execute())
+                .isInstanceOfSatisfying(MaxApiException.class, error -> {
+                    assertThat(error.statusCode()).isEqualTo(400);
+                    assertThat(error.errorCode()).isEqualTo("proto.payload");
+                });
+        assertThatThrownBy(() -> api.deleteScheduledMessage("mid.1").execute())
+                .isInstanceOfSatisfying(MaxApiException.class, error -> {
+                    assertThat(error.statusCode()).isEqualTo(404);
+                    assertThat(error.errorCode()).isEqualTo("not.found");
+                });
+    }
+
+    @Test
+    void deletePreservesUnsuccessfulResult() {
+        stubFor(delete(urlPathEqualTo(PATH))
+                .withQueryParam("message_id", equalTo("mid.1"))
+                .willReturn(aResponse().withBody("{\"success\":false,\"code\":\"chat.denied\"}")));
+
+        var result = api.deleteScheduledMessage("mid.1").execute();
+        assertThat(result.success()).isFalse();
+        assertThat(result.code()).isEqualTo("chat.denied");
     }
 }

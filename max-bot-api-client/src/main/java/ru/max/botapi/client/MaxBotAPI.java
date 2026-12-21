@@ -23,11 +23,13 @@ import ru.max.botapi.client.queries.DeleteAdminsQuery;
 import ru.max.botapi.client.queries.DeleteChatQuery;
 import ru.max.botapi.client.queries.DeleteCommentQuery;
 import ru.max.botapi.client.queries.DeleteMessageQuery;
+import ru.max.botapi.client.queries.DeleteScheduledMessageQuery;
 import ru.max.botapi.client.queries.EditChatQuery;
 import ru.max.botapi.client.queries.EditCommentQuery;
 import ru.max.botapi.client.queries.EditMessageQuery;
 import ru.max.botapi.client.queries.EditMyCommandsQuery;
 import ru.max.botapi.client.queries.EditMyInfoQuery;
+import ru.max.botapi.client.queries.EditScheduledMessageQuery;
 import ru.max.botapi.client.queries.GetAdminsQuery;
 import ru.max.botapi.client.queries.GetChatByLinkQuery;
 import ru.max.botapi.client.queries.GetChatQuery;
@@ -464,6 +466,27 @@ public class MaxBotAPI implements AutoCloseable {
      */
     public SendScheduledMessageQuery sendScheduledMessage(NewScheduledMessageBody body) {
         return new SendScheduledMessageQuery(client, body);
+    }
+
+    /**
+     * Edits or reschedules a message. Rescheduling can change the message identifier.
+     *
+     * @param body      the updated message and its scheduled delivery time
+     * @param messageId the current message identifier
+     * @return an {@link EditScheduledMessageQuery}
+     */
+    public EditScheduledMessageQuery editScheduledMessage(NewScheduledMessageBody body, String messageId) {
+        return new EditScheduledMessageQuery(client, body, messageId);
+    }
+
+    /**
+     * Cancels a scheduled message.
+     *
+     * @param messageId the message identifier
+     * @return a {@link DeleteScheduledMessageQuery}
+     */
+    public DeleteScheduledMessageQuery deleteScheduledMessage(String messageId) {
+        return new DeleteScheduledMessageQuery(client, messageId);
     }
 
     // ===== Comments =====
