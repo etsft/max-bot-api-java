@@ -121,7 +121,7 @@ public enum UpdateType {
     /** A comment on a channel post was deleted. */
     COMMENT_REMOVED("comment_removed"),
 
-    /** The bot's administrator permissions in a chat changed. */
+    /** The bot's administrator permissions in a chat changed (webhook only). */
     BOT_ADMIN_PERMISSIONS_CHANGED("bot_admin_permissions_changed");
 
     private final String value;

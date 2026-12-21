@@ -22,7 +22,7 @@ import java.util.List;
  * Update: the bot's administrator permissions in a chat changed.
  *
  * <p>Arrives both when the bot is promoted to (or demoted from) administrator and when its set
- * of administrator permissions is edited.</p>
+ * of administrator permissions is edited. MAX delivers this event only via webhook.</p>
  *
  * @param timestamp   event timestamp (epoch millis)
  * @param chatId      chat where the permissions changed

@@ -45,6 +45,7 @@ import ru.max.botapi.client.MaxClientConfig;
 import ru.max.botapi.client.MaxOperationFailedException;
 import ru.max.botapi.core.MaxSerializer;
 import ru.max.botapi.model.BotAddedUpdate;
+import ru.max.botapi.model.BotAdminPermissionsChangedUpdate;
 import ru.max.botapi.model.BotRemovedUpdate;
 import ru.max.botapi.model.MessageCreatedUpdate;
 import ru.max.botapi.model.Update;
@@ -106,7 +107,9 @@ class MaxWebhookServerTest {
         return Stream.of(
                 Arguments.of(UPDATE_JSON, MessageCreatedUpdate.class),
                 Arguments.of(loadFixture("updates/bot-added-channel.json"), BotAddedUpdate.class),
-                Arguments.of(loadFixture("updates/bot-removed-channel.json"), BotRemovedUpdate.class));
+                Arguments.of(loadFixture("updates/bot-removed-channel.json"), BotRemovedUpdate.class),
+                Arguments.of(loadFixture("updates/bot-admin-permissions-changed.json"),
+                        BotAdminPermissionsChangedUpdate.class));
     }
 
     @ParameterizedTest

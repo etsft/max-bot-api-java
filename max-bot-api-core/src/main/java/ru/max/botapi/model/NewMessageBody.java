@@ -35,7 +35,7 @@ import java.util.Objects;
  * @param text        text content of the message
  * @param attachments list of attachment requests
  * @param link        link to another message (forward/reply)
- * @param notifyRecipients whether to notify recipients
+ * @param notifyRecipients notification preference. See {@link #withNotify(boolean)}.
  * @param format      text format (markdown or HTML)
  */
 public record NewMessageBody(
@@ -108,7 +108,10 @@ public record NewMessageBody(
     /**
      * Returns a copy with the given notification setting.
      *
-     * @param notify {@code false} to send silently
+     * <p>For channels, use {@code true} or omit the field. On other chats the effect
+     * of this preference depends on the client platform.</p>
+     *
+     * @param notify {@code false} to request silent delivery
      * @return the new body
      */
     public NewMessageBody withNotify(boolean notify) {

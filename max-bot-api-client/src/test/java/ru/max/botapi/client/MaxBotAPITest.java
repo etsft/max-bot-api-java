@@ -19,11 +19,14 @@ package ru.max.botapi.client;
 import java.time.Duration;
 import java.util.List;
 
+import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import ru.max.botapi.core.MaxSerializer;
@@ -55,8 +58,10 @@ import ru.max.botapi.model.VideoAttachmentDetails;
 import ru.max.botapi.testsupport.TestSerializers;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.patch;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -238,6 +243,22 @@ class MaxBotAPITest {
 
         assertThat(chat).isNotNull();
         assertThat(chat.title()).isEqualTo("New Title");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "New description")
+    void editChat_omitsOrClearsOrSetsDescription(String description) {
+        String expected = description == null ? "{\"title\":\"Test Group\"}"
+                : "{\"title\":\"Test Group\",\"description\":\"%s\"}".formatted(description);
+        stubFor(patch(urlPathEqualTo("/chats/50001"))
+                .withRequestBody(equalToJson(expected))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", CONTENT_JSON)
+                        .withBody(loadFixture("chats/chat.json"))));
+
+        var body = new ChatPatch("Test Group", description, null, null, null);
+        assertThat(api.editChat(body, 50001L).execute().chatId()).isEqualTo(50001L);
     }
 
     @Test
@@ -559,6 +580,33 @@ class MaxBotAPITest {
         assertThat(result.message().body().mid()).isEqualTo("sent_msg_001");
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = {true, false})
+    void sendAndEditMessage_preserveNotify(Boolean notify) {
+        String expected = notify == null ? "{\"text\":\"Hello\"}"
+                : "{\"text\":\"Hello\",\"notify\":%s}".formatted(notify);
+        stubFor(post(urlPathEqualTo("/messages"))
+                .withQueryParam("chat_id", equalTo("50001"))
+                .withRequestBody(equalToJson(expected))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", CONTENT_JSON)
+                        .withBody(loadFixture("messages/send-message-result.json"))));
+        stubFor(put(urlPathEqualTo("/messages"))
+                .withQueryParam("message_id", equalTo("msg_sent_001"))
+                .withRequestBody(equalToJson(expected))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", CONTENT_JSON)
+                        .withBody("{\"success\":true}")));
+
+        NewMessageBody body = NewMessageBody.text("Hello");
+        if (notify != null) {
+            body = body.withNotify(notify);
+        }
+        Message sent = api.sendMessage(body).chatId(50001L).execute().message();
+        assertThat(api.editMessage(body, sent.body().mid()).execute().success()).isTrue();
+    }
+
     @Test
     void editMessage() {
         stubFor(put(urlPathEqualTo("/messages"))
@@ -588,6 +636,26 @@ class MaxBotAPITest {
     }
 
     // ===== Callback =====
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = {true, false})
+    void answerOnCallback_optionalLinkPreviewParameter(Boolean disable) {
+        stubFor(post(urlPathEqualTo("/answers"))
+                .withQueryParam("callback_id", equalTo("cb1"))
+                .withQueryParam("disable_link_preview", disable == null ? absent() : equalTo(disable.toString()))
+                .withRequestBody(equalToJson("{\"message\":{\"text\":\"https://example.com\"}}"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", CONTENT_JSON)
+                        .withBody("{\"success\":true}")));
+
+        var answer = new CallbackAnswer(NewMessageBody.text("https://example.com"), null);
+        var query = api.answerOnCallback(answer, "cb1");
+        if (disable != null) {
+            query.disableLinkPreview(disable);
+        }
+        assertThat(query.execute().success()).isTrue();
+    }
 
     @Test
     void answerOnCallback() {
@@ -692,6 +760,52 @@ class MaxBotAPITest {
         assertThat(result.success()).isFalse();
         assertThat(result.code()).isEqualTo("access.denied");
         assertThat(result.message()).isEqualTo("Subscriptions limit exceeded");
+    }
+
+    @Test
+    void leaveChat_refusedWithCode() {
+        assertRefusal(delete(urlPathEqualTo("/chats/123/members/me")), api.leaveChat(123L), "chat.denied");
+    }
+
+    @Test
+    void unpinMessage_refusedWithCode() {
+        assertRefusal(delete(urlPathEqualTo("/chats/123/pin")), api.unpinMessage(123L), "not.found");
+    }
+
+    @Test
+    void removeMember_refusedWithCode() {
+        assertRefusal(delete(urlPathEqualTo("/chats/123/members")).withQueryParam("user_id", equalTo("456")),
+                api.removeMember(123L, 456L), "chat.denied");
+    }
+
+    @Test
+    void sendAction_refusedWithCode() {
+        assertRefusal(post(urlPathEqualTo("/chats/123/actions")),
+                api.sendAction(new ActionRequestBody(SenderAction.TYPING_ON), 123L), "chat.denied");
+    }
+
+    @Test
+    void editMessage_refusedWithCode() {
+        assertRefusal(put(urlPathEqualTo("/messages")).withQueryParam("message_id", equalTo("mid1")),
+                api.editMessage(NewMessageBody.text("Edit"), "mid1"), "access.denied");
+    }
+
+    @Test
+    void deleteMessage_refusedWithCode() {
+        assertRefusal(delete(urlPathEqualTo("/messages")).withQueryParam("message_id", equalTo("mid1")),
+                api.deleteMessage("mid1"), "not.found");
+    }
+
+    private static void assertRefusal(MappingBuilder endpoint, MaxQuery<SimpleQueryResult> query, String code) {
+        // Synthetic HTTP 200 responses exercise mapping independently of which refusals MAX issues.
+        stubFor(endpoint.withHeader(AUTH_HEADER, equalTo(TOKEN))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", CONTENT_JSON)
+                        .withBody("""
+                                {"success":false,"message":"Refused","code":"%s"}
+                                """.formatted(code))));
+
+        assertThat(query.execute()).isEqualTo(new SimpleQueryResult(false, "Refused", code));
     }
 
     @Test

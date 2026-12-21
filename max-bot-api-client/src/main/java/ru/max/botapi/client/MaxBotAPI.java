@@ -410,8 +410,8 @@ public class MaxBotAPI implements AutoCloseable {
     /**
      * Returns a query for {@code PUT /messages} that edits an existing message.
      *
-     * <p>{@code messageId} is required: there is no edit operation without specifying the
-     * target message.</p>
+     * <p>Ordinary messages, with or without attachments, can be edited for seven days
+     * from the time they were sent.</p>
      *
      * @param body      the updated message body; must not be {@code null}
      * @param messageId the ID of the message to edit; must not be {@code null}

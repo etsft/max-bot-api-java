@@ -22,7 +22,8 @@ package ru.max.botapi.model;
  * <p>All fields are optional; only non-null fields will be updated.</p>
  *
  * @param title  new chat title
- * @param description new chat or channel description; pass an empty string to clear it
+ * @param description new chat or channel description (0 to 16,000 characters). An empty string
+ *                    clears the description. A {@code null} value leaves it unchanged.
  * @param icon   new chat icon: an external URL, the token of an existing image, or the
  *               {@code photos} returned by an image upload — exactly one of them
  * @param pin    message ID to pin
@@ -33,8 +34,6 @@ public record ChatPatch(
         @Nullable String description,
         @Nullable PhotoAttachmentRequestPayload icon,
         @Nullable String pin,
-        // TODO: Jackson adapter must map this field to "notify" in JSON
-        //       via @JsonProperty("notify") or custom naming strategy
         @Nullable Boolean notifyRecipients
 ) {
 }

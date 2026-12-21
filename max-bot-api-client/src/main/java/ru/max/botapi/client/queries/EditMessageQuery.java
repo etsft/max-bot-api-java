@@ -27,6 +27,9 @@ import ru.max.botapi.model.SimpleQueryResult;
 /**
  * Query for {@code PUT /messages} — edits a previously sent message.
  *
+ * <p>Ordinary messages, with or without attachments, can be edited for seven days
+ * from the time they were sent.</p>
+ *
  * <p>{@code messageId} is a required parameter: there is no meaningful edit operation without
  * specifying which message to modify. The MAX API will reject the request with HTTP 400 if it is
  * absent. It is therefore a constructor argument, not a fluent setter.</p>

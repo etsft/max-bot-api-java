@@ -339,7 +339,8 @@ public class MaxLongPollingConsumer implements AutoCloseable {
 
         /**
          * Filters polling to the specified update types.
-         * When {@code null} or empty, all update types are received.
+         * When {@code null} or empty, all types available through long polling are received.
+         * MAX delivers {@link UpdateType#BOT_ADMIN_PERMISSIONS_CHANGED} only via webhook.
          *
          * @param updateTypes the set of update type constants to filter, may be {@code null}
          * @return this builder

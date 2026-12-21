@@ -32,7 +32,7 @@ import ru.max.botapi.model.SimpleQueryResult;
  *
  * <p>Example usage:</p>
  * <pre>{@code
- * api.answerOnCallback(new CallbackAnswer(false, "Done!"), "callback-id-123").execute();
+ * api.answerOnCallback(new CallbackAnswer(null, "Done!"), "callback-id-123").execute();
  * }</pre>
  */
 public class AnswerOnCallbackQuery extends MaxQuery<SimpleQueryResult> {
@@ -54,7 +54,9 @@ public class AnswerOnCallbackQuery extends MaxQuery<SimpleQueryResult> {
     /**
      * Controls whether the server generates previews for links in the answer's text.
      *
-     * @param disable {@code true} to suppress link previews
+     * <p>The query omits {@code disable_link_preview} until you call this method.</p>
+     *
+     * @param disable {@code true} to suppress link previews or {@code false} to allow them
      * @return this query for chaining
      */
     public AnswerOnCallbackQuery disableLinkPreview(boolean disable) {

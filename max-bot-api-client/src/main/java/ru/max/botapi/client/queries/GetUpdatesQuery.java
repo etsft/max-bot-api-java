@@ -83,7 +83,8 @@ public class GetUpdatesQuery extends MaxQuery<UpdateList> {
     }
 
     /**
-     * Filters updates to only the specified update types.
+     * Filters updates to only the specified update types. MAX delivers
+     * {@link UpdateType#BOT_ADMIN_PERMISSIONS_CHANGED} only via webhook.
      *
      * @param types the set of update type constants; must not be {@code null}
      * @return this query for chaining
