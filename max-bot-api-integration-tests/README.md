@@ -61,7 +61,7 @@ the normal build, so they cannot rot.
 | `MAX_IT_BASE_URL` | no | Overrides the API base URL. |
 | `MAX_IT_INTERACTIVE` | no | `true` enables the steps that need a human. |
 | `MAX_IT_PROMPT_TIMEOUT_SECONDS` | no | How long a prompt waits for Enter, default 30. Also settable per run as `-Pit.promptTimeout=<seconds>`, which wins over the variable. |
-| `MAX_IT_CHANNEL_ID` | for comment tests | Channel where the bot is an administrator with `read_all_messages`, `write`, `edit` and `delete`. |
+| `MAX_IT_CHANNEL_ID` | for comments and scheduled messages | Channel where the bot is an administrator with `read_all_messages`, `write`, `edit` and `delete`. |
 | `MAX_IT_POST_ID` | for comment tests | A post (`mid`) in that channel whose comments are enabled. The comment tests post, edit and delete one comment on it. |
 | `MAX_IT_VIDEO_PATH` | no | A real video file; without it the video tests are skipped. |
 | `MAX_IT_AUDIO_PATH` | no | A real audio file; without it the audio test is skipped. |
@@ -97,6 +97,27 @@ With `MAX_IT_INTERACTIVE=true` the suite pauses and prints what to do:
   undeleted by the administrator is removed in teardown if the bot posted it. An optional
   second prompt asks you to post a comment as the channel and then delete it yourself.
   Press Enter to skip. The test checks that an omitted or null `user_id` stays null.
+
+## Scheduled messages
+
+Use a test channel where the bot is an administrator with `READ_ALL_MESSAGES`, `WRITE`,
+`EDIT` and `DELETE`. Set `MAX_BOT_TOKEN` and `MAX_IT_CHANNEL_ID`. The test needs neither a
+post ID nor a webhook subscription. Run just this class once per adapter.
+
+```bash
+./gradlew :max-bot-api-integration-tests:liveTest --console=plain -Pit.class=ScheduledMessagesLiveTest -Pit.serializer=jackson
+./gradlew :max-bot-api-integration-tests:liveTest --console=plain -Pit.class=ScheduledMessagesLiveTest -Pit.serializer=gson
+```
+
+Each run schedules a real channel post seven days ahead, reads it by ID and through the
+list endpoint, moves it one day later and cancels it using the new `mid`. The last check
+expects a lookup of that ID to return HTTP 404.
+
+If the run stops early or MAX refuses cancellation, the post may still go live.
+Open the scheduled messages in the configured channel and check both dates. Look for
+`Scheduled message integration test` followed by the test UUID, possibly with `(edited)`.
+Check the UUID against the cleanup warning when available, cancel the matching test post
+and verify that it has disappeared from the queue.
 
 ## Keyboard buttons
 
@@ -136,6 +157,9 @@ It checks `removeMember` for a nonexistent user in
 `MAX_IT_DESTRUCTIVE=true` enables the negative `removeMember` test, `postAdmins`/`deleteAdmins`,
 `deleteChat` and `leaveChat`. Two throwaway chats are needed rather than one: after `leaveChat`
 the bot has no access left to delete anything, so a single chat cannot verify both endpoints.
+
+Use different IDs for the disposable and deletable chats. Neither may match `MAX_IT_CHAT_ID`
+or `MAX_IT_CHANNEL_ID`. The suite checks the numeric IDs before making destructive calls.
 
 The disposable chat is consumed by a successful run — `leaveChat` removes the bot and it cannot
 return on its own — so a repeat run needs a fresh chat, with the bot added as an administrator
@@ -181,6 +205,7 @@ Classes run in the fixed order of their `@Order` annotations:
 10. `CommentsLiveTest`
 11. `KeyboardButtonsLiveTest`
 12. `SuccessFalseLiveTest`
+13. `ScheduledMessagesLiveTest`
 
 A webhook subscription changes how MAX delivers updates for the whole bot, and whether long
 polling keeps working alongside one is not documented, so the long-polling classes `Updates` and

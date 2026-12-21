@@ -40,18 +40,18 @@
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("ru.etsft.max:max-bot-api-client:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-client:0.8.0")
     // Сериализатор по умолчанию: MaxBotAPI.create(...) ищет его в classpath
-    implementation("ru.etsft.max:max-bot-api-jackson:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-jackson:0.8.0")
     // ...или вместо Jackson — адаптер Gson
-    // implementation("ru.etsft.max:max-bot-api-gson:0.7.0")
-    implementation("ru.etsft.max:max-bot-api-longpolling:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-gson:0.8.0")
+    implementation("ru.etsft.max:max-bot-api-longpolling:0.8.0")
 
     // Опционально: поддержка webhook
-    // implementation("ru.etsft.max:max-bot-api-webhook:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-webhook:0.8.0")
 
     // Опционально: автоконфигурация Spring Boot (webhook + long polling)
-    // implementation("ru.etsft.max:max-bot-api-spring-boot:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-spring-boot:0.8.0")
 }
 ```
 
@@ -62,24 +62,24 @@ dependencies {
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-client</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-jackson</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-longpolling</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <!-- Опционально: поддержка webhook -->
     <!--
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-webhook</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     -->
     <!-- Опционально: автоконфигурация Spring Boot (webhook + long polling) -->
@@ -87,7 +87,7 @@ dependencies {
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-spring-boot</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     -->
 </dependencies>
@@ -148,6 +148,50 @@ api.sendMessage(NewMessageBody.text("Choose:").withAttachments(keyboard))
     .chatId(chatId)
     .execute();
 ```
+
+В обычном сообщении `withNotify(false)` запрашивает тихую доставку. Результат зависит от платформы клиента.
+Для канала оставьте `notify` незаданным или укажите `true`. Обычные сообщения с вложениями и без них
+можно редактировать в течение семи суток с момента отправки.
+
+### Отложенные сообщения
+
+Передайте `scheduled_at` в миллисекундах с начала эпохи Unix. MAX проверяет, что время отправки в будущем
+и не позднее 365 дней с момента создания сообщения. При переносе срок отсчитывается от первоначального
+создания. Укажите одного получателя через `chatId(...)` или `userId(...)`.
+
+В примере бот планирует публикацию через неделю, читает её двумя способами, переносит на день
+и отменяет. Для отправки по расписанию пропустите отмену.
+
+```java
+long when = Instant.now().plus(Duration.ofDays(7)).toEpochMilli();
+NewMessageBody text = NewMessageBody.text("Weekly update");
+var body = NewScheduledMessageBody.from(text, when);
+ScheduledMessage created = api.sendScheduledMessage(body).chatId(chatId).execute().message();
+String mid = created.body().mid();
+
+ScheduledMessage one = api.getScheduledMessageById(mid).execute();
+ScheduledMessageList page = api.getScheduledMessages().messageIds(List.of(mid)).execute();
+
+var later = NewScheduledMessageBody.from(text, when + Duration.ofDays(1).toMillis());
+ScheduledMessage moved = api.editScheduledMessage(later, mid).execute();
+mid = moved.body().mid();
+
+SimpleQueryResult cancelled = api.deleteScheduledMessage(mid).execute();
+if (!cancelled.success()) {
+    System.err.println(cancelled.code());
+}
+```
+
+- **После переноса меняется `mid`.** Сохраните `body().mid()` из ответа на `PUT /scheduled-messages`.
+  Время в `ScheduledMessage.scheduledAt()` может отсутствовать в обновлении.
+  При отправке по расписанию приходит обычное событие `message_created`.
+- Для списка выберите `messageIds(...)` (1–50 идентификаторов) или `chatId(...)` с необязательными
+  `after(...)`, `before(...)` в миллисекундах и `count(...)` от 1 до 100.
+- Для создания клиент генерирует UUID v4 в заголовке `Idempotency-key` на каждый вызов `execute()` или
+  `enqueue()` и сохраняет его при автоматических повторах. При ручном повторе одной операции передайте
+  тот же UUID через `idempotencyKey(...)`.
+- Планируйте не более двух операций в секунду на чат. Для событий отложенных публикаций канала
+  настройте [webhook](#webhooks).
 
 ### Обработка нажатий кнопок (callback)
 
@@ -330,7 +374,16 @@ consumer = MaxLongPollingConsumer.builder()
 | `COMMENT_CREATED` | `comment_created` | Опубликован новый комментарий к посту в канале |
 | `COMMENT_EDITED` | `comment_edited` | Комментарий к посту в канале изменён |
 | `COMMENT_REMOVED` | `comment_removed` | Комментарий к посту в канале удалён |
-| `BOT_ADMIN_PERMISSIONS_CHANGED` | `bot_admin_permissions_changed` | Изменились права бота как администратора чата |
+| `BOT_ADMIN_PERMISSIONS_CHANGED` | `bot_admin_permissions_changed` | Изменились права бота как администратора чата (только webhook) |
+| `SCHEDULED_MESSAGE_CREATED` | `scheduled_message_created` | Запланирована публикация в канале (webhook) |
+| `SCHEDULED_MESSAGE_EDITED` | `scheduled_message_edited` | Отложенная публикация в канале изменена (webhook) |
+| `SCHEDULED_MESSAGE_REMOVED` | `scheduled_message_removed` | Отложенная публикация в канале отменена (webhook) |
+| `SCHEDULED_MESSAGE_FAILED` | `scheduled_message_failed` | Не удалось отправить отложенную публикацию в канале (webhook) |
+
+MAX документирует четыре события `scheduled_message_*` для каналов через webhook.
+Доставка этих событий через Long Polling официально не гарантирована. Клиент передаёт
+указанные типы в `getUpdates` без фильтрации. Событие `bot_admin_permissions_changed`
+доступно только через webhook.
 
 `message_construction_request`, `message_constructed` и `message_chat_created` достались
 библиотеке от TamTam API и в документации MAX не описаны. Они помечены `@Deprecated` и
@@ -366,6 +419,10 @@ MAX доставляет webhook только на HTTPS-адреса. Либо 
 
 `register()` и `unregister()` выбрасывают `MaxOperationFailedException` (наследник `IllegalStateException`), если MAX отвечает `success: false`; причину показывает его `errorCode()`, например `not.found` при отписке URL, на который бот не подписан. Полный пример бота, который подписывается при запуске и отписывается при остановке, — [`WebhookBot`](max-bot-api-examples/src/main/java/ru/max/botapi/examples/WebhookBot.java).
 
+Вместо `GET /chats` ведите список чатов по событиям webhook. Сохраняйте `chat_id` при
+`bot_added`, удаляйте при `bot_removed`. Для канала в обоих событиях `user` может отсутствовать.
+Сведения об известном чате можно получить через `api.getChat(chatId).execute()`.
+
 #### Срок подтверждения доставки
 
 MAX ждёт HTTP 200 не дольше **30 секунд**. Более медленный ответ или любой другой код считается ошибкой доставки: MAX повторяет попытку до 10 раз с растущим интервалом (60 с, 150 с, 375 с, …) и через 8 часов без успешного ответа отписывает бота.
@@ -387,17 +444,19 @@ MaxWebhookServer server = MaxWebhookServer.builder()
 
 Модуль `max-bot-api-spring-boot` обеспечивает настройку как webhook, так и long polling режимов без шаблонного кода благодаря автоконфигурации. Добавьте зависимость и выберите подходящий режим для вашего развёртывания.
 
-Стартер рассчитан на Spring Boot 4.x. Он создаёт `MaxBotAPI` через `MaxBotAPI.create(token)`, которому нужен `max-bot-api-jackson` (или `max-bot-api-gson`) в classpath. Для режима webhook также нужен Spring MVC — стартер его не подтягивает:
+Стартер рассчитан на Spring Boot 4.x. Он создаёт `MaxBotAPI` через `MaxBotAPI.create(token, config)`, которому нужен `max-bot-api-jackson` (или `max-bot-api-gson`) в classpath. Для режима webhook также нужен Spring MVC — стартер его не подтягивает:
 
 ```kotlin
 dependencies {
-    implementation("ru.etsft.max:max-bot-api-spring-boot:0.7.0")
-    implementation("ru.etsft.max:max-bot-api-jackson:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-spring-boot:0.8.0")
+    implementation("ru.etsft.max:max-bot-api-jackson:0.8.0")
     implementation("org.springframework.boot:spring-boot-starter-webmvc") // только для режима webhook
 }
 ```
 
-Автоматически созданный `MaxBotAPI` использует `MaxClientConfig` по умолчанию. Чтобы изменить настройки клиента (таймауты, `attachmentReadyTimeout`, …), объявите собственный бин `MaxBotAPI` — стартер будет использовать его:
+В обоих режимах стартер читает [лимиты загрузки](#лимиты-загрузки) из `max.bot.uploads`.
+Для настройки таймаутов и других параметров можно объявить собственный бин `MaxBotAPI`.
+В этом случае задайте лимиты в его `MaxClientConfig`.
 
 ```java
 @Bean
@@ -539,7 +598,7 @@ max:
 MAX API требует двухэтапной процедуры загрузки:
 
 1. **Запрос URL для загрузки** — вызовите `api.getUploadUrl(UploadType)`, чтобы получить предподписанный `UploadEndpoint`.
-2. **Потоковая передача файла** — вызовите метод `MaxUploadAPI`, соответствующий типу загрузки. Перегрузки для файлов на диске используют `java.net.http` с `BodyPublisher`, напрямую связанным с файлом, поэтому файлы произвольного размера передаются без загрузки в кучу.
+2. **Потоковая передача файла** — вызовите метод `MaxUploadAPI`, соответствующий типу загрузки. Перегрузки для файлов на диске используют `java.net.http` с `BodyPublisher`, напрямую связанным с файлом, поэтому файл не нужно целиком загружать в память.
 
 Платформа MAX возвращает три разные формы ответа в зависимости от типа загрузки, и момент появления токена вложения тоже различается. Чтобы сделать это явным и типобезопасным, `MaxUploadAPI` предоставляет отдельный метод для каждого типа, каждый возвращает свой подтип sealed-интерфейса `UploadedInfo`.
 
@@ -553,6 +612,61 @@ MAX API требует двухэтапной процедуры загрузк�
 Для видео и аудио ответ на загрузку — это крошечный XML (`<retval>1</retval>`) без токена; токен вложения нужно брать из `UploadEndpoint`, возвращённого `POST /uploads`. `uploadMedia(...)` автоматически переносит этот токен в возвращаемый `MediaUploadedInfo`, чтобы вызывающему коду не приходилось передавать его вручную.
 
 `MaxUploadAPI` владеет собственным HTTP-клиентом: создайте один экземпляр, используйте его для всех загрузок и закройте при остановке. Во фрагментах ниже предполагается открытый `uploadApi`.
+
+### Лимиты загрузки
+
+Перед передачей данных `MaxUploadAPI` проверяет размер в байтах и длину имени с расширением
+в кодовых точках Unicode. При превышении лимита клиент выбрасывает `IllegalArgumentException`.
+Для видео и аудио передайте `UploadType.VIDEO` или `UploadType.AUDIO` в `uploadMedia`. Перегрузка
+без типа берёт больший из двух лимитов и пропускает проверку размера, если хотя бы один отключён.
+
+Размеры изображения в пикселях и длительность аудио проверяйте явно через `UploadLimits`.
+Клиент не декодирует файлы. В примере замените размеры и длительность данными своих файлов.
+
+Ниже показаны значения по умолчанию. Для пересчёта МБ и ГБ в байты клиент предполагает
+двоичные единицы (1 МиБ = 1 048 576 байт). Лимиты включают верхнюю границу. Ноль
+(`Duration.ZERO` или `0s` для длительности) отключает конкретную проверку на стороне клиента.
+Сервер по-прежнему применяет свои ограничения.
+
+```java
+long mib = 1024L * 1024;
+UploadLimits limits = UploadLimits.builder()
+    .maxImageBytes(50 * mib)
+    .maxVideoBytes(250 * mib)
+    .maxAudioBytes(256 * mib)
+    .maxFileBytes(4 * 1024 * mib)
+    .maxFilenameCodePoints(200)
+    .maxImageWidth(7680)
+    .maxImageHeight(7680)
+    .maxAudioDuration(Duration.ofMinutes(60))
+    .build();
+MaxClientConfig config = MaxClientConfig.builder().uploadLimits(limits).build();
+
+limits.validateImageDimensions(1920, 1080);
+limits.validateAudioDuration(Duration.ofMinutes(3));
+
+try (MaxBotAPI api = MaxBotAPI.create(token, config);
+     MaxUploadAPI uploads = api.uploads()) {
+    UploadEndpoint endpoint = api.getUploadUrl(UploadType.AUDIO).execute();
+    uploads.uploadMedia(endpoint, UploadType.AUDIO, Path.of("track.mp3"), "track.mp3");
+}
+```
+
+Для Spring Boot добавьте эти параметры в существующий раздел `max.bot` в `application.yml`.
+
+```yaml
+max:
+  bot:
+    uploads:
+      max-image-bytes: 52428800
+      max-video-bytes: 262144000
+      max-audio-bytes: 268435456
+      max-file-bytes: 4294967296
+      max-filename-code-points: 200
+      max-image-width: 7680
+      max-image-height: 7680
+      max-audio-duration: 60m
+```
 
 #### Файл
 
@@ -583,7 +697,7 @@ api.sendMessage(NewMessageBody.attachments(att))
 
 ```java
 UploadEndpoint endpoint = api.getUploadUrl(UploadType.VIDEO).execute();
-MediaUploadedInfo info = uploadApi.uploadMedia(endpoint, Path.of("/tmp/clip.mp4"), "clip.mp4");
+MediaUploadedInfo info = uploadApi.uploadMedia(endpoint, UploadType.VIDEO, Path.of("/tmp/clip.mp4"), "clip.mp4");
 
 // info.token() == endpoint.token() (ответ на загрузку не содержит токена).
 VideoAttachmentRequest att =
@@ -622,6 +736,7 @@ MaxClientConfig config = MaxClientConfig.builder()
 | `enableRateLimiting` | `true`                        |
 | `maxRequestsPerSecond` | 30                            |
 | `attachmentReadyTimeout` | 30 секунд                   |
+| `uploadLimits` | [`UploadLimits.defaults()`](#лимиты-загрузки) |
 | `sslContext` | JVM trust store + встроенные доверенные сертификаты MAX |
 
 ### Пользовательская конфигурация
@@ -677,7 +792,7 @@ MaxClientConfig config = MaxClientConfig.defaults();
 
 ### Ограничения частоты запросов
 
-Встроенный ограничитель держит клиент в целом в пределах `maxRequestsPerSecond` (по умолчанию 30) — это общий лимит платформы. Кроме того, MAX допускает не более **2 операций в секунду в одном диалоге, групповом чате или канале** для отправки сообщений (`POST /messages`), их редактирования (`PUT /messages`) и ответов на callback (`POST /answers`). Этот лимит по чату клиент не отслеживает, поэтому бот, который пишет в один чат пачками, должен сам ставить такие вызовы в очередь или делать паузы.
+Встроенный ограничитель держит клиент в целом в пределах `maxRequestsPerSecond` (по умолчанию 30) — это общий лимит платформы. Кроме того, MAX допускает не более **2 операций в секунду в одном диалоге, групповом чате или канале** для отправки сообщений (`POST /messages`), их редактирования (`PUT /messages`), работы с отложенными сообщениями и ответов на callback (`POST /answers`). Этот лимит по чату клиент не отслеживает, поэтому бот, который пишет в один чат пачками, должен сам ставить такие вызовы в очередь или делать паузы.
 
 ---
 
@@ -758,6 +873,24 @@ try {
 ```
 
 ---
+
+## Переход на 0.8.0
+
+Обновите все модули до одной версии и **перекомпилируйте приложение**. Изменения в API
+перечислены в [журнале изменений](CHANGELOG.md).
+
+| Изменение | Что проверить |
+|---|---|
+| `CommentRemovedUpdate.userId()` теперь возвращает `@Nullable Long` | Изменились бинарные сигнатуры аксессора и конструктора. Для комментария от имени канала ID может отсутствовать. Проверяйте `null` до распаковки, в конструкторе передавайте `7L` вместо `7`. В record pattern используйте `var` вместо `long`. |
+| `BotAddedUpdate.user()` и `BotRemovedUpdate.user()` | В канале возможен `null`. Если MAX передал пользователя, он сохраняется. Для обычного чата пользователь по-прежнему обязателен. |
+| Удалены `MaxBotAPI.addMembers`, `AddMembersQuery`, `AddMembersResult`, `AddMemberFailure` и `UserIdsList` | Уберите вызовы и ссылки на эти типы. Добавьте участника в чат заранее. `getMembers`, `removeMember` и право `ADD_REMOVE_MEMBERS` сохранены. |
+| Расширены sealed-интерфейс `Update` и enum `UpdateType` | В исчерпывающие `switch` добавьте `ScheduledMessageCreatedUpdate`, `ScheduledMessageEditedUpdate`, `ScheduledMessageRemovedUpdate`, `ScheduledMessageFailedUpdate` и соответствующие [константы](#доступные-типы-обновлений). |
+| В `MaxClientConfig` добавлен десятый компонент `uploadLimits` | Старые конструкторы сохранены. Добавьте `var limits` в конец record pattern. Новый компонент участвует в `equals`, `hashCode` и `toString`. Проверьте [лимиты загрузки](#лимиты-загрузки), включённые по умолчанию. |
+| `MaxLongPollingAutoConfiguration.maxBotAPI` и `MaxWebhookAutoConfiguration.maxBotAPI` | При прямом вызове передайте вторым аргументом `MaxBotProperties`. Обычное внедрение бина через Spring не меняется. |
+
+Поле `ChatPatch.description` принимает от 0 до 16 000 символов. `null` оставляет описание без
+изменений, `""` очищает его. Для ответа на callback задайте `disableLinkPreview(true)` для
+отключения предпросмотра ссылок. Без вызова метода параметр `disable_link_preview` отсутствует.
 
 ## Переход на 0.7.0
 

@@ -5,6 +5,54 @@
 [семантическому версионированию](https://semver.org/lang/ru/) (до 1.0 минорный релиз может
 ломать совместимость).
 
+## [0.8.0]
+
+Инструкции по переходу доступны [на русском](README_RU.md#переход-на-080)
+и [на английском](README.md#migrating-to-080). После обновления перекомпилируйте приложение.
+
+### Добавлено
+
+- Отложенные сообщения. Методы `sendScheduledMessage`, `getScheduledMessages`,
+  `getScheduledMessageById`, `editScheduledMessage` и `deleteScheduledMessage` позволяют
+  запланировать отправку, получить список или одно сообщение, изменить и отменить публикацию.
+  При создании клиент передаёт UUID v4 в `Idempotency-key` и сохраняет его при автоматических
+  повторах. После переноса используйте новый `mid` из ответа. Отправка возможна в пределах
+  365 дней с первоначального создания.
+- Четыре события для каналов через webhook. В исчерпывающие `switch` по `Update` и `UpdateType`
+  добавьте `ScheduledMessageCreatedUpdate`, `ScheduledMessageEditedUpdate`,
+  `ScheduledMessageRemovedUpdate`, `ScheduledMessageFailedUpdate` и соответствующие константы.
+  При публикации приходит `message_created`. Доставка событий `scheduled_message_*` через
+  Long Polling официально не гарантирована. Событие `bot_admin_permissions_changed` доступно
+  только через webhook.
+- Настраиваемые лимиты `UploadLimits` в `MaxClientConfig` и `max.bot.uploads` в Spring Boot.
+  Перед передачей данных клиент проверяет размер и длину имени файла. Для проверки размеров
+  изображения и длительности аудио передайте метаданные в `validateImageDimensions` и
+  `validateAudioDuration`. Ноль отключает соответствующую проверку. У `uploadMedia` появились
+  перегрузки с явным `UploadType.AUDIO` или `UploadType.VIDEO`.
+- Интеграционный тест `ScheduledMessagesLiveTest` проверяет создание, чтение, перенос и отмену
+  отложенной публикации в тестовом канале.
+
+### Изменено
+
+- `BotAddedUpdate.user()` и `BotRemovedUpdate.user()` могут вернуть `null` для канала.
+  Обычный чат по-прежнему требует пользователя.
+- `CommentRemovedUpdate.userId()` возвращает `@Nullable Long`. Если MAX не прислал ID для
+  комментария от имени канала, значение равно `null`. У конструктора и аксессора изменились
+  бинарные сигнатуры. Проверяйте значение перед распаковкой.
+- Новый компонент `MaxClientConfig.uploadLimits` участвует в `equals`, `hashCode` и `toString`.
+  Старые конструкторы сохранены. Обновите record patterns. В публичных методах `maxBotAPI`
+  классов `MaxLongPollingAutoConfiguration` и `MaxWebhookAutoConfiguration` добавился второй
+  параметр `MaxBotProperties`. Внедрение бина средствами Spring осталось прежним.
+- Уточнены контракты `notify`, `disable_link_preview` и `ChatPatch.description`. Обычные
+  сообщения с вложениями и без них можно редактировать семь суток после отправки.
+- Интеграционные тесты назначения администраторов требуют заранее подготовленного
+  участника. Для его удаления дополнительно задайте `MAX_IT_REMOVE_MEMBER=true`.
+
+### Удалено
+
+- `MaxBotAPI.addMembers`, `AddMembersQuery`, `AddMembersResult`, `AddMemberFailure` и
+  `UserIdsList`. Метод `removeMember` и право `ADD_REMOVE_MEMBERS` сохранены.
+
 ## [0.7.0]
 
 Инструкции по переходу — в README: [на русском](README_RU.md#переход-на-070),
@@ -107,6 +155,7 @@
 
 См. [теги](https://github.com/etsft/max-bot-api-java/tags) и разделы о переходе в README.
 
+[0.8.0]: https://github.com/etsft/max-bot-api-java/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/etsft/max-bot-api-java/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/etsft/max-bot-api-java/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/etsft/max-bot-api-java/releases/tag/v0.5.0

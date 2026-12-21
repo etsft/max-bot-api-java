@@ -40,18 +40,18 @@ This library provides a complete, idiomatic Java 21 interface to supported MAX B
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("ru.etsft.max:max-bot-api-client:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-client:0.8.0")
     // The default serializer: MaxBotAPI.create(...) looks it up on the classpath
-    implementation("ru.etsft.max:max-bot-api-jackson:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-jackson:0.8.0")
     // ...or, instead of Jackson, the Gson adapter
-    // implementation("ru.etsft.max:max-bot-api-gson:0.7.0")
-    implementation("ru.etsft.max:max-bot-api-longpolling:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-gson:0.8.0")
+    implementation("ru.etsft.max:max-bot-api-longpolling:0.8.0")
 
     // Optional: webhook support
-    // implementation("ru.etsft.max:max-bot-api-webhook:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-webhook:0.8.0")
 
     // Optional: Spring Boot auto-configuration (webhook + long polling)
-    // implementation("ru.etsft.max:max-bot-api-spring-boot:0.7.0")
+    // implementation("ru.etsft.max:max-bot-api-spring-boot:0.8.0")
 }
 ```
 
@@ -62,24 +62,24 @@ dependencies {
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-client</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-jackson</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-longpolling</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     <!-- Optional: webhook support -->
     <!--
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-webhook</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     -->
     <!-- Optional: Spring Boot auto-configuration (webhook + long polling) -->
@@ -87,7 +87,7 @@ dependencies {
     <dependency>
         <groupId>ru.etsft.max</groupId>
         <artifactId>max-bot-api-spring-boot</artifactId>
-        <version>0.7.0</version>
+        <version>0.8.0</version>
     </dependency>
     -->
 </dependencies>
@@ -148,6 +148,49 @@ api.sendMessage(NewMessageBody.text("Choose:").withAttachments(keyboard))
     .chatId(chatId)
     .execute();
 ```
+
+For ordinary messages, `withNotify(false)` requests silent delivery. The effect depends on the client
+platform. For channels, omit `notify` or set it to `true`. You can edit ordinary messages with or without
+attachments for seven days after sending.
+
+### Scheduled messages
+
+Set `scheduled_at` in milliseconds since the Unix epoch. MAX checks that delivery is in the future and
+within 365 days of creation. Rescheduling keeps the original creation date as the start of that window.
+Choose one recipient with `chatId(...)` or `userId(...)`.
+
+The example schedules a post a week ahead, reads it two ways, moves it one day later and cancels it.
+Skip the cancellation to let MAX deliver the message.
+
+```java
+long when = Instant.now().plus(Duration.ofDays(7)).toEpochMilli();
+NewMessageBody text = NewMessageBody.text("Weekly update");
+var body = NewScheduledMessageBody.from(text, when);
+ScheduledMessage created = api.sendScheduledMessage(body).chatId(chatId).execute().message();
+String mid = created.body().mid();
+
+ScheduledMessage one = api.getScheduledMessageById(mid).execute();
+ScheduledMessageList page = api.getScheduledMessages().messageIds(List.of(mid)).execute();
+
+var later = NewScheduledMessageBody.from(text, when + Duration.ofDays(1).toMillis());
+ScheduledMessage moved = api.editScheduledMessage(later, mid).execute();
+mid = moved.body().mid();
+
+SimpleQueryResult cancelled = api.deleteScheduledMessage(mid).execute();
+if (!cancelled.success()) {
+    System.err.println(cancelled.code());
+}
+```
+
+- **Rescheduling changes the `mid`.** Save `body().mid()` from the `PUT /scheduled-messages` response.
+  An update may omit `ScheduledMessage.scheduledAt()`. Delivery produces a regular `message_created` event.
+- For a list, use `messageIds(...)` with 1–50 IDs or `chatId(...)` with optional `after(...)` and
+  `before(...)` in epoch milliseconds and `count(...)` from 1 to 100.
+- On creation the client generates a UUID v4 for the `Idempotency-key` header on each `execute()` or
+  `enqueue()` and reuses it across automatic retries. To retry the same operation manually, supply the
+  same UUID via `idempotencyKey(...)`.
+- Allow at most two operations per second per chat. Configure a [webhook](#webhooks) for events
+  about scheduled channel posts.
 
 ### Handling Button Callbacks
 
@@ -330,7 +373,16 @@ consumer = MaxLongPollingConsumer.builder()
 | `COMMENT_CREATED` | `comment_created` | A new comment was published on a channel post |
 | `COMMENT_EDITED` | `comment_edited` | A comment on a channel post was edited |
 | `COMMENT_REMOVED` | `comment_removed` | A comment on a channel post was deleted |
-| `BOT_ADMIN_PERMISSIONS_CHANGED` | `bot_admin_permissions_changed` | The bot's administrator permissions in a chat changed |
+| `BOT_ADMIN_PERMISSIONS_CHANGED` | `bot_admin_permissions_changed` | The bot's administrator permissions in a chat changed (webhook only) |
+| `SCHEDULED_MESSAGE_CREATED` | `scheduled_message_created` | A channel post was scheduled (webhook) |
+| `SCHEDULED_MESSAGE_EDITED` | `scheduled_message_edited` | A scheduled channel post changed (webhook) |
+| `SCHEDULED_MESSAGE_REMOVED` | `scheduled_message_removed` | A scheduled channel post was cancelled (webhook) |
+| `SCHEDULED_MESSAGE_FAILED` | `scheduled_message_failed` | A scheduled channel post failed to send (webhook) |
+
+MAX documents the four `scheduled_message_*` events for channels via webhook.
+Long polling delivery of these events has no official guarantee. The client forwards
+the requested types to `getUpdates` without filtering them out. MAX delivers
+`bot_admin_permissions_changed` only via webhook.
 
 `message_construction_request`, `message_constructed` and `message_chat_created` are inherited
 from the TamTam API and are not part of the MAX API documentation. They are deprecated and kept only so that a response still carrying them
@@ -366,6 +418,10 @@ MAX delivers webhooks only to HTTPS URLs. Either terminate TLS in front of the s
 
 `register()` and `unregister()` throw `MaxOperationFailedException` (an `IllegalStateException`) when MAX answers with `success: false`; its `errorCode()` tells why, for example `not.found` when unregistering a URL that is not subscribed. A complete bot that subscribes on startup and unsubscribes on shutdown is in [`WebhookBot`](max-bot-api-examples/src/main/java/ru/max/botapi/examples/WebhookBot.java).
 
+To track the bot’s chats, use webhook events in place of `GET /chats`. Store `chat_id` on
+`bot_added` and remove it on `bot_removed`. Both events may omit `user` for a channel.
+Use `api.getChat(chatId).execute()` to look up a known chat.
+
 #### Delivery deadline
 
 MAX waits up to **30 seconds** for HTTP 200. A slower answer, or any other status, counts as a failed delivery: MAX retries up to 10 times at growing intervals (60 s, 150 s, 375 s, …) and unsubscribes the bot after 8 hours without a successful answer.
@@ -387,17 +443,19 @@ Either way the server answers 200 even when the handler throws, so MAX does not 
 
 The `max-bot-api-spring-boot` module provides zero-boilerplate setup for both webhook and long-polling modes via auto-configuration. Add the dependency and choose the mode that fits your deployment.
 
-The starter targets Spring Boot 4.x. It builds `MaxBotAPI` with `MaxBotAPI.create(token)`, which needs `max-bot-api-jackson` (or `max-bot-api-gson`) on the classpath. Webhook mode also needs Spring MVC, which the starter does not bring in:
+The starter targets Spring Boot 4.x. It builds `MaxBotAPI` with `MaxBotAPI.create(token, config)`, which needs `max-bot-api-jackson` (or `max-bot-api-gson`) on the classpath. Webhook mode also needs Spring MVC, which the starter does not bring in:
 
 ```kotlin
 dependencies {
-    implementation("ru.etsft.max:max-bot-api-spring-boot:0.7.0")
-    implementation("ru.etsft.max:max-bot-api-jackson:0.7.0")
+    implementation("ru.etsft.max:max-bot-api-spring-boot:0.8.0")
+    implementation("ru.etsft.max:max-bot-api-jackson:0.8.0")
     implementation("org.springframework.boot:spring-boot-starter-webmvc") // webhook mode only
 }
 ```
 
-The auto-configured `MaxBotAPI` uses the default `MaxClientConfig`. To change client settings (timeouts, `attachmentReadyTimeout`, …), declare your own `MaxBotAPI` bean; the starter then uses it instead:
+In both modes, the starter reads [upload limits](#upload-limits) from `max.bot.uploads`.
+To customize timeouts and other settings, supply a `MaxBotAPI` bean. In that case, set upload
+limits in the bean’s `MaxClientConfig`.
 
 ```java
 @Bean
@@ -539,7 +597,7 @@ max:
 The MAX API requires a two-step upload workflow:
 
 1. **Request an upload URL** — call `api.getUploadUrl(UploadType)` to receive a pre-signed `UploadEndpoint`.
-2. **Stream the file** — call the `MaxUploadAPI` method that matches the upload type. File-based overloads stream directly from disk via `java.net.http`'s `BodyPublisher`, so arbitrarily large files are transferred without loading them into the heap.
+2. **Stream the file** — call the `MaxUploadAPI` method that matches the upload type. File-based overloads stream directly from disk via `java.net.http`'s `BodyPublisher`, so the client can transfer a file without holding it all in memory.
 
 The MAX platform returns three different response shapes depending on the upload type, and the moment when the attachment token becomes available also differs. To keep this explicit and type-safe, `MaxUploadAPI` exposes one method per type, each returning a dedicated subtype of the sealed `UploadedInfo` interface.
 
@@ -553,6 +611,61 @@ The MAX platform returns three different response shapes depending on the upload
 For video and audio the upload response is a tiny XML body (`<retval>1</retval>`) and carries no token; the attachment token must be taken from the `UploadEndpoint` returned by `POST /uploads`. `uploadMedia(...)` carries that token forward into the returned `MediaUploadedInfo` so callers don't have to thread it through manually.
 
 `MaxUploadAPI` owns its own HTTP client: create one, reuse it for all uploads, and close it on shutdown. The snippets below assume an open `uploadApi`.
+
+### Upload limits
+
+Before transferring data, `MaxUploadAPI` checks the size in bytes and the filename length in Unicode
+code points, including the extension. Exceeding a limit throws `IllegalArgumentException`.
+Pass `UploadType.AUDIO` or `UploadType.VIDEO` to `uploadMedia` for the corresponding size limit.
+The overload without a type applies the larger of the two limits and skips the size check if
+either is disabled.
+
+Call `UploadLimits` explicitly to validate image dimensions in pixels and audio duration.
+The client does not decode media. Replace the sample dimensions and duration with your own metadata.
+
+The examples show the defaults. The client assumes binary units when converting MB and GB to
+bytes (1 MiB = 1,048,576 bytes). Limits are inclusive. Zero (`Duration.ZERO` or `0s` for duration)
+disables the corresponding client check. Server limits still apply.
+
+```java
+long mib = 1024L * 1024;
+UploadLimits limits = UploadLimits.builder()
+    .maxImageBytes(50 * mib)
+    .maxVideoBytes(250 * mib)
+    .maxAudioBytes(256 * mib)
+    .maxFileBytes(4 * 1024 * mib)
+    .maxFilenameCodePoints(200)
+    .maxImageWidth(7680)
+    .maxImageHeight(7680)
+    .maxAudioDuration(Duration.ofMinutes(60))
+    .build();
+MaxClientConfig config = MaxClientConfig.builder().uploadLimits(limits).build();
+
+limits.validateImageDimensions(1920, 1080);
+limits.validateAudioDuration(Duration.ofMinutes(3));
+
+try (MaxBotAPI api = MaxBotAPI.create(token, config);
+     MaxUploadAPI uploads = api.uploads()) {
+    UploadEndpoint endpoint = api.getUploadUrl(UploadType.AUDIO).execute();
+    uploads.uploadMedia(endpoint, UploadType.AUDIO, Path.of("track.mp3"), "track.mp3");
+}
+```
+
+For Spring Boot, merge these settings into the existing `max.bot` section of `application.yml`.
+
+```yaml
+max:
+  bot:
+    uploads:
+      max-image-bytes: 52428800
+      max-video-bytes: 262144000
+      max-audio-bytes: 268435456
+      max-file-bytes: 4294967296
+      max-filename-code-points: 200
+      max-image-width: 7680
+      max-image-height: 7680
+      max-audio-duration: 60m
+```
 
 #### File
 
@@ -583,7 +696,7 @@ api.sendMessage(NewMessageBody.attachments(att))
 
 ```java
 UploadEndpoint endpoint = api.getUploadUrl(UploadType.VIDEO).execute();
-MediaUploadedInfo info = uploadApi.uploadMedia(endpoint, Path.of("/tmp/clip.mp4"), "clip.mp4");
+MediaUploadedInfo info = uploadApi.uploadMedia(endpoint, UploadType.VIDEO, Path.of("/tmp/clip.mp4"), "clip.mp4");
 
 // info.token() == endpoint.token() (the upload response carries no token).
 VideoAttachmentRequest att =
@@ -622,6 +735,7 @@ The wait blocks the calling thread. When you send attachments from a webhook han
 | `enableRateLimiting` | `true`                        |
 | `maxRequestsPerSecond` | 30                            |
 | `attachmentReadyTimeout` | 30 seconds                  |
+| `uploadLimits` | [`UploadLimits.defaults()`](#upload-limits) |
 | `sslContext` | JVM trust store + bundled MAX trusted certificates |
 
 ### Custom configuration
@@ -676,7 +790,7 @@ MaxClientConfig config = MaxClientConfig.defaults();
 
 ### Rate limits
 
-The built-in limiter caps the client as a whole at `maxRequestsPerSecond` (30 by default), the platform-wide limit. MAX also allows at most **2 operations per second in a single dialog, group chat or channel** for sending messages (`POST /messages`), editing them (`PUT /messages`) and answering callbacks (`POST /answers`). The client does not track that per-chat limit, so a bot that writes to one chat in bursts must queue or delay those calls itself.
+The built-in limiter caps the client as a whole at `maxRequestsPerSecond` (30 by default), the platform-wide limit. MAX also allows at most **2 operations per second in a single dialog, group chat or channel** for sending messages (`POST /messages`), editing them (`PUT /messages`), scheduling messages and answering callbacks (`POST /answers`). The client does not track that per-chat limit, so a bot that writes to one chat in bursts must queue or delay those calls itself.
 
 ---
 
@@ -757,6 +871,24 @@ try {
 ```
 
 ---
+
+## Migrating to 0.8.0
+
+Upgrade all modules together and **recompile your application**. See the [changelog](CHANGELOG.md)
+for the full list of changes.
+
+| Change | What to check |
+|---|---|
+| `CommentRemovedUpdate.userId()` now returns `@Nullable Long` | The accessor and constructor have new binary signatures. Comments posted as a channel can lack the ID. Check for `null` before unboxing, pass `7L` instead of `7` to the constructor and use `var` in place of `long` in record patterns. |
+| `BotAddedUpdate.user()` and `BotRemovedUpdate.user()` | Channel events may return `null`. The client preserves the user when present. Ordinary chats still require a user. |
+| Removed `MaxBotAPI.addMembers`, `AddMembersQuery`, `AddMembersResult`, `AddMemberFailure` and `UserIdsList` | Remove calls and references to these types. Arrange membership in advance. `getMembers`, `removeMember` and the `ADD_REMOVE_MEMBERS` permission remain available. |
+| The sealed `Update` interface and `UpdateType` enum gained four cases | Extend exhaustive switches for `ScheduledMessageCreatedUpdate`, `ScheduledMessageEditedUpdate`, `ScheduledMessageRemovedUpdate`, `ScheduledMessageFailedUpdate` and the corresponding [constants](#available-update-types). |
+| `MaxClientConfig` gained a tenth component, `uploadLimits` | Existing constructors still work. Append `var limits` to record patterns. The new component contributes to `equals`, `hashCode` and `toString`. Review the [upload limits](#upload-limits) enabled by default. |
+| `MaxLongPollingAutoConfiguration.maxBotAPI` and `MaxWebhookAutoConfiguration.maxBotAPI` | Direct callers must pass `MaxBotProperties` as the second argument. Normal Spring injection is unchanged. |
+
+`ChatPatch.description` accepts 0–16,000 characters. Use `null` to leave it unchanged or `""` to clear it.
+Call `disableLinkPreview(true)` on a callback answer query to suppress link previews.
+Omitting that call leaves `disable_link_preview` out of the query.
 
 ## Migrating to 0.7.0
 
