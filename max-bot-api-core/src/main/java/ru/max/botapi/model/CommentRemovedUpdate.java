@@ -29,14 +29,15 @@ import java.util.Objects;
  * @param timestamp event timestamp (epoch millis)
  * @param messageId ID of the removed comment
  * @param chatId    chat the comment was removed from
- * @param userId    user who removed the comment
+ * @param userId    user who removed the comment, or {@code null} when MAX omits the ID
+ *                  for a comment posted as the channel
  * @param postId    ID of the channel post the comment belonged to
  */
 public record CommentRemovedUpdate(
         long timestamp,
         String messageId,
         long chatId,
-        long userId,
+        @Nullable Long userId,
         @Nullable String postId
 ) implements Update {
 

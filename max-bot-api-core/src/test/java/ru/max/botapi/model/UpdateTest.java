@@ -183,7 +183,7 @@ class UpdateTest {
                 new DialogRemovedUpdate(0, 1L, USER, null),
                 new CommentCreatedUpdate(0, null),
                 new CommentEditedUpdate(0, null),
-                new CommentRemovedUpdate(0, "m", 1, 1, null),
+                new CommentRemovedUpdate(0, "m", 1, 1L, null),
                 new BotAdminPermissionsChangedUpdate(0, 1L, 2L, 3L, false, true, null),
                 new UnknownUpdate("x", 0, "{}")
         };

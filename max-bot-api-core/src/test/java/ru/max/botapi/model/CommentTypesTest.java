@@ -223,8 +223,15 @@ class CommentTypesTest {
                 .isEqualTo("comment_created");
         assertThat(new CommentEditedUpdate(1L, null).updateType())
                 .isEqualTo("comment_edited");
-        assertThat(new CommentRemovedUpdate(1L, "m", 1, 1, null).updateType())
+        assertThat(new CommentRemovedUpdate(1L, "m", 1, 1L, null).updateType())
                 .isEqualTo("comment_removed");
+    }
+
+    @Test
+    void commentRemoved_preservesOptionalUserId() {
+        assertThat(new CommentRemovedUpdate(1L, "m", 2L, null, "post").userId()).isNull();
+        assertThat(new CommentRemovedUpdate(1L, "m", 2L, 7L, "post").userId()).isEqualTo(7L);
+        assertThatNullPointerException().isThrownBy(() -> new CommentRemovedUpdate(1L, null, 2L, null, "post"));
     }
 
     @Test

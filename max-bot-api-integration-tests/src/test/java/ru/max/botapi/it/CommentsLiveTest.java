@@ -61,9 +61,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The test posts a comment, reads it back, edits it and deletes it again, so it leaves
  * nothing behind — but the comment is briefly visible to the channel's subscribers.</p>
  *
- * <p>The last step needs a person. MAX sends a bot no comment events for its own actions, so
- * the bot deleting its comment can never produce {@code comment_removed}; a channel
- * administrator deletes a second comment by hand while the step listens for the event.</p>
+ * <p>The last two steps need a person. MAX sends a bot no comment events for its own
+ * actions. A channel administrator deletes a comment by hand while the bot listens for
+ * {@code comment_removed}. The optional second case covers a channel as author.</p>
  */
 @Order(10)
 @DisplayName("Live: channel comments")
@@ -229,7 +229,36 @@ class CommentsLiveTest extends LiveTestBase {
         String target = sendCommentOrSkip(text);
         removableCommentId = target;
         long botId = api().getMyInfo().execute().userId();
+        CommentRemovedUpdate removed = observeRemoval(target, text);
+        removableCommentId = null;
+        assertThat(removed.userId())
+                .as("user_id names the person who deleted the bot's comment")
+                .isPositive()
+                .isNotEqualTo(botId);
+    }
 
+    @Test
+    @Order(8)
+    @DisplayName("comment_removed can omit user_id for a comment posted as the channel")
+    void channelCommentRemoved() {
+        String text = "Live channel comment " + System.currentTimeMillis();
+        String answer = Prompts.ask(Prompts.channel(),
+                "Optional: comment as the channel on post " + IntegrationConfig.postId()
+                + " with the exact text \"" + text + "\". Type done when posted, or press Enter to skip.");
+        Assumptions.assumeTrue("done".equalsIgnoreCase(answer), "channel comment skipped");
+        CommentMessage comment = api().getComments(IntegrationConfig.postId()).count(100).execute()
+                .messages().stream()
+                .filter(message -> text.equals(message.body().text()))
+                .findFirst().orElseThrow(() -> new AssertionError("Channel comment not found: " + text));
+        assertThat(comment.sender()).as("comment posted as the channel").isNull();
+        clearOwnWebhookSubscriptions();
+        CommentRemovedUpdate removed = observeRemoval(comment.body().mid(), text);
+        if (removed.userId() != null) {
+            assertThat(removed.userId()).isPositive();
+        }
+    }
+
+    private CommentRemovedUpdate observeRemoval(String target, String text) {
         AtomicReference<Update> event = new AtomicReference<>();
         AtomicReference<String> batchJson = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
@@ -258,7 +287,7 @@ class CommentsLiveTest extends LiveTestBase {
         try {
             Prompts.step(Prompts.channel(),
                     "Open the comments of post " + IntegrationConfig.postId()
-                    + " and delete the bot's comment \"" + text + "\" yourself, as a channel "
+                    + " and delete the comment \"" + text + "\" yourself, as a channel "
                     + "administrator. MAX does not tell a bot about its own deletions.");
             awaitRemoval(latch, target);
         } finally {
@@ -268,17 +297,13 @@ class CommentsLiveTest extends LiveTestBase {
         Update update = event.get();
         ModelAssertions.assertFullyMapped(update);
         CommentRemovedUpdate removed = (CommentRemovedUpdate) update;
-        removableCommentId = null;
         System.out.println("comment_removed arrived as " + removed);
 
         assertThat(removed.messageId()).isEqualTo(target);
         assertThat(removed.chatId()).isEqualTo(IntegrationConfig.channelId());
         assertThat(removed.postId()).isEqualTo(IntegrationConfig.postId());
-        assertThat(removed.userId())
-                .as("user_id names the person who deleted the comment, not the bot")
-                .isPositive()
-                .isNotEqualTo(botId);
-        assertOnlySchemaFields(batchJson.get(), target);
+        assertOnlySchemaFields(batchJson.get(), target, removed.userId());
+        return removed;
     }
 
     private String sendCommentOrSkip(String text) {
@@ -309,7 +334,7 @@ class CommentsLiveTest extends LiveTestBase {
      * Asserts that the event carries no property beyond those the schema lists. The model
      * ignores unknown properties, so without this a field MAX adds would go unnoticed.
      */
-    private static void assertOnlySchemaFields(String batch, String target) {
+    private static void assertOnlySchemaFields(String batch, String target, Long userId) {
         JsonNode root;
         try {
             root = MAPPER.readTree(batch);
@@ -319,6 +344,9 @@ class CommentsLiveTest extends LiveTestBase {
         for (JsonNode node : root.path("updates")) {
             if ("comment_removed".equals(node.path("update_type").asString())
                     && target.equals(node.path("message_id").asString())) {
+                JsonNode rawUserId = node.get("user_id");
+                Long expected = rawUserId == null || rawUserId.isNull() ? null : rawUserId.asLong();
+                assertThat(userId).as("user_id in comment_removed").isEqualTo(expected);
                 Set<String> extra = new TreeSet<>();
                 node.propertyNames().forEach(name -> {
                     if (!COMMENT_REMOVED_FIELDS.contains(name)) {

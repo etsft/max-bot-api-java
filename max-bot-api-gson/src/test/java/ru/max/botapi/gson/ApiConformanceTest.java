@@ -256,6 +256,17 @@ class ApiConformanceTest {
     }
 
     @Test
+    void commentRemoved_missingOrNullUserIdStaysNull() {
+        String json = """
+                {"update_type":"comment_removed","timestamp":1,"message_id":"mid.comment",
+                 "chat_id":42,"post_id":"mid.post"%s}
+                """;
+        var expected = new CommentRemovedUpdate(1L, "mid.comment", 42L, null, "mid.post");
+        assertThat(serializer.deserialize(json.formatted(""), Update.class)).isEqualTo(expected);
+        assertThat(serializer.deserialize(json.formatted(",\"user_id\":null"), Update.class)).isEqualTo(expected);
+    }
+
+    @Test
     void messageRemoved_carriesThePostId() {
         var removed = (MessageRemovedUpdate) serializer.deserialize("""
                 {"update_type": "message_removed", "timestamp": 1, "message_id": "mid.c",

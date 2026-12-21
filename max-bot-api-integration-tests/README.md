@@ -93,7 +93,9 @@ With `MAX_IT_INTERACTIVE=true` the suite pauses and prints what to do:
   administrator. MAX sends a bot no events for its own actions, so this is the only way to
   observe `comment_removed`. The step checks every identifier in the event against the comment
   it posted, and fails if the event carries a field the schema does not list. A comment left
-  undeleted is removed in teardown.
+  undeleted by the administrator is removed in teardown if the bot posted it. An optional
+  second prompt asks you to post a comment as the channel and then delete it yourself.
+  Press Enter to skip. The test checks that an omitted or null `user_id` stays null.
 
 ## Keyboard buttons
 
