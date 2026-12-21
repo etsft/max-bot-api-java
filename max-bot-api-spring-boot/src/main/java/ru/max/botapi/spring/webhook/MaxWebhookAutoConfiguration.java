@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.web.servlet.DispatcherServlet;
 
 import ru.max.botapi.client.MaxBotAPI;
+import ru.max.botapi.client.MaxClientConfig;
 import ru.max.botapi.core.MaxSerializer;
 import ru.max.botapi.core.UpdateHandler;
 import ru.max.botapi.spring.ConditionalOnMaxBotMode;
@@ -70,19 +71,23 @@ public class MaxWebhookAutoConfiguration {
     public static final String DISPATCH_EXECUTOR = "maxWebhookDispatchExecutor";
 
     /**
-     * Creates a {@link MaxBotAPI} from the configured bot token.
+     * Creates a {@link MaxBotAPI} from the configured bot token and upload limits.
      *
      * <p>Only created when no {@code MaxBotAPI} bean is already present
      * and the {@code max.bot.webhook.token} property is set.</p>
      *
      * @param properties the webhook configuration
+     * @param botProperties the settings shared by delivery modes
      * @return a new {@code MaxBotAPI} instance
      */
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "max.bot.webhook", name = "token")
-    public MaxBotAPI maxBotAPI(MaxWebhookProperties properties) {
-        return MaxBotAPI.create(properties.getToken());
+    public MaxBotAPI maxBotAPI(MaxWebhookProperties properties, MaxBotProperties botProperties) {
+        MaxClientConfig config = MaxClientConfig.builder()
+                .uploadLimits(botProperties.getUploads().toUploadLimits())
+                .build();
+        return MaxBotAPI.create(properties.getToken(), config);
     }
 
     /**

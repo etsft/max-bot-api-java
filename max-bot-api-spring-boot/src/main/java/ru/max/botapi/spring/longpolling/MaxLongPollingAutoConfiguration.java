@@ -25,6 +25,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 import ru.max.botapi.client.MaxBotAPI;
+import ru.max.botapi.client.MaxClientConfig;
 import ru.max.botapi.core.PollingErrorHandler;
 import ru.max.botapi.core.UpdateHandler;
 import ru.max.botapi.longpolling.MaxLongPollingConsumer;
@@ -57,19 +58,23 @@ import ru.max.botapi.spring.MaxBotProperties;
 public class MaxLongPollingAutoConfiguration {
 
     /**
-     * Creates a {@link MaxBotAPI} from the configured bot token.
+     * Creates a {@link MaxBotAPI} from the configured bot token and upload limits.
      *
      * <p>Only created when no {@code MaxBotAPI} bean is already present and
      * the {@code max.bot.longpolling.token} property is set.</p>
      *
      * @param properties the long-polling configuration
+     * @param botProperties the settings shared by delivery modes
      * @return a new {@code MaxBotAPI} instance
      */
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "max.bot.longpolling", name = "token")
-    public MaxBotAPI maxBotAPI(MaxLongPollingProperties properties) {
-        return MaxBotAPI.create(properties.getToken());
+    public MaxBotAPI maxBotAPI(MaxLongPollingProperties properties, MaxBotProperties botProperties) {
+        MaxClientConfig config = MaxClientConfig.builder()
+                .uploadLimits(botProperties.getUploads().toUploadLimits())
+                .build();
+        return MaxBotAPI.create(properties.getToken(), config);
     }
 
     /**

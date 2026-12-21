@@ -24,6 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import ru.max.botapi.client.MaxBotAPI;
+import ru.max.botapi.client.UploadLimits;
 import ru.max.botapi.core.MaxSerializer;
 import ru.max.botapi.core.UpdateHandler;
 import ru.max.botapi.jackson.JacksonMaxSerializer;
@@ -48,6 +49,8 @@ class MaxWebhookAutoConfigurationTest {
                         "max.bot.mode=webhook",
                         "max.bot.webhook.token=test-token")
                 .run(context -> {
+                    assertThat(context.getBean(MaxBotAPI.class).config().uploadLimits())
+                            .isEqualTo(UploadLimits.defaults());
                     assertThat(context).hasSingleBean(
                             MaxWebhookController.class);
                     assertThat(context).hasSingleBean(MaxBotAPI.class);
@@ -134,10 +137,28 @@ class MaxWebhookAutoConfigurationTest {
     }
 
     @Test
+    void configuredApiUsesOnlyTheSpecifiedUploadOverrides() {
+        contextRunner
+                .withPropertyValues(
+                        "max.bot.mode=webhook",
+                        "max.bot.webhook.token=test-token",
+                        "max.bot.uploads.max-image-bytes=0",
+                        "max.bot.uploads.max-file-bytes=5000000000")
+                .run(context -> {
+                    UploadLimits limits = context.getBean(MaxBotAPI.class).config().uploadLimits();
+                    assertThat(limits).isEqualTo(UploadLimits.builder()
+                            .maxImageBytes(0).maxFileBytes(5_000_000_000L).build());
+                });
+    }
+
+    @Test
     void userDefinedMaxBotAPI_takesPrecedence() {
         contextRunner
                 .withUserConfiguration(CustomApiConfig.class)
-                .withPropertyValues("max.bot.mode=webhook")
+                .withPropertyValues(
+                        "max.bot.mode=webhook",
+                        "max.bot.webhook.token=test-token",
+                        "max.bot.uploads.max-file-bytes=7")
                 .run(context -> {
                     assertThat(context).hasSingleBean(MaxBotAPI.class);
                     assertThat(context).getBean(MaxBotAPI.class)
