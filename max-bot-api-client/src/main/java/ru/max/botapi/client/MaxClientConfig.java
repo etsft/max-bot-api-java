@@ -50,6 +50,7 @@ import ru.max.botapi.model.Nullable;
  * @param sslContext           SSL context for HTTPS requests, or {@code null} for the JVM default
  * @param attachmentReadyTimeout how long a request is resent while MAX reports an uploaded
  *                             attachment as not processed yet; {@link Duration#ZERO} disables it
+ * @param uploadLimits         limits applied to uploads by this client
  */
 public record MaxClientConfig(
         String baseUrl,
@@ -60,7 +61,8 @@ public record MaxClientConfig(
         boolean enableRateLimiting,
         int maxRequestsPerSecond,
         @Nullable SSLContext sslContext,
-        Duration attachmentReadyTimeout
+        Duration attachmentReadyTimeout,
+        UploadLimits uploadLimits
 ) {
 
     /** Default for {@link #attachmentReadyTimeout()}. */
@@ -79,6 +81,7 @@ public record MaxClientConfig(
      * @param requestTimeout  must not be {@code null}
      * @param longPollTimeout must not be {@code null}; must be less than {@code requestTimeout}
      * @param attachmentReadyTimeout must not be {@code null} or negative
+     * @param uploadLimits must not be {@code null}
      * @throws IllegalArgumentException if {@code longPollTimeout >= requestTimeout} or
      *                                  {@code attachmentReadyTimeout} is negative
      */
@@ -88,6 +91,7 @@ public record MaxClientConfig(
         Objects.requireNonNull(requestTimeout, "requestTimeout must not be null");
         Objects.requireNonNull(longPollTimeout, "longPollTimeout must not be null");
         Objects.requireNonNull(attachmentReadyTimeout, "attachmentReadyTimeout must not be null");
+        Objects.requireNonNull(uploadLimits, "uploadLimits must not be null");
         if (longPollTimeout.compareTo(requestTimeout) >= 0) {
             throw new IllegalArgumentException(
                     "longPollTimeout (" + longPollTimeout.toSeconds() + "s) must be less than "
@@ -97,6 +101,27 @@ public record MaxClientConfig(
         if (attachmentReadyTimeout.isNegative()) {
             throw new IllegalArgumentException("attachmentReadyTimeout must not be negative");
         }
+    }
+
+    /**
+     * Creates a MaxClientConfig with {@link UploadLimits#defaults()}.
+     *
+     * @param baseUrl              API base URL
+     * @param connectTimeout       HTTP connection timeout
+     * @param requestTimeout       HTTP request timeout
+     * @param longPollTimeout      timeout for long-polling requests
+     * @param maxRetries           maximum number of retries for retryable errors
+     * @param enableRateLimiting   whether to enable client-side rate limiting
+     * @param maxRequestsPerSecond maximum requests per second when rate limiting is enabled
+     * @param sslContext           SSL context for HTTPS requests, or {@code null} for the JVM default
+     * @param attachmentReadyTimeout timeout for retrying unprocessed attachments
+     */
+    public MaxClientConfig(String baseUrl, Duration connectTimeout, Duration requestTimeout,
+            Duration longPollTimeout, int maxRetries, boolean enableRateLimiting,
+            int maxRequestsPerSecond, @Nullable SSLContext sslContext, Duration attachmentReadyTimeout) {
+        this(baseUrl, connectTimeout, requestTimeout, longPollTimeout, maxRetries,
+                enableRateLimiting, maxRequestsPerSecond, sslContext, attachmentReadyTimeout,
+                UploadLimits.defaults());
     }
 
     /**
@@ -166,6 +191,7 @@ public record MaxClientConfig(
         private boolean useBundledTrustedCertificates = true;
         private Path[] trustedCertificateFiles = new Path[0];
         private Duration attachmentReadyTimeout = DEFAULT_ATTACHMENT_READY_TIMEOUT;
+        private UploadLimits uploadLimits = UploadLimits.defaults();
 
         Builder() {
         }
@@ -265,6 +291,17 @@ public record MaxClientConfig(
         }
 
         /**
+         * Sets the limits for uploads by this client.
+         *
+         * @param uploadLimits the limits
+         * @return this builder
+         */
+        public Builder uploadLimits(UploadLimits uploadLimits) {
+            this.uploadLimits = Objects.requireNonNull(uploadLimits);
+            return this;
+        }
+
+        /**
          * Sets a custom SSL context for HTTPS requests.
          *
          * @param sslContext the SSL context to use
@@ -319,7 +356,7 @@ public record MaxClientConfig(
             return new MaxClientConfig(
                     baseUrl, connectTimeout, requestTimeout, longPollTimeout,
                     maxRetries, enableRateLimiting, maxRequestsPerSecond, resolvedSslContext,
-                    attachmentReadyTimeout
+                    attachmentReadyTimeout, uploadLimits
             );
         }
     }

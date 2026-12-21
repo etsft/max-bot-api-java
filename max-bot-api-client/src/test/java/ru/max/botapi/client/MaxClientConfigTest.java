@@ -70,6 +70,7 @@ class MaxClientConfigTest {
         assertThat(config.maxRequestsPerSecond()).isEqualTo(30);
         assertThat(config.sslContext()).isSameAs(MaxClientConfig.defaultSslContext());
         assertThat(config.attachmentReadyTimeout()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(config.uploadLimits()).isEqualTo(UploadLimits.defaults());
     }
 
     @Test
@@ -96,6 +97,39 @@ class MaxClientConfigTest {
                 3, true, 30, null);
         assertThat(config.attachmentReadyTimeout())
                 .isEqualTo(MaxClientConfig.DEFAULT_ATTACHMENT_READY_TIMEOUT);
+        assertThat(config.uploadLimits()).isEqualTo(UploadLimits.defaults());
+    }
+
+    @Test
+    void legacyConstructorWithTimeoutUsesDefaultUploadLimits() {
+        MaxClientConfig config = new MaxClientConfig("https://custom.api.ru",
+                Duration.ofSeconds(5), Duration.ofSeconds(60), Duration.ofSeconds(30),
+                3, true, 30, null, Duration.ZERO);
+
+        assertThat(config.attachmentReadyTimeout()).isZero();
+        assertThat(config.uploadLimits()).isEqualTo(UploadLimits.defaults());
+    }
+
+    @Test
+    void uploadLimitsAreIndependentAcrossClients() {
+        UploadLimits.Builder limits = UploadLimits.builder().maxImageBytes(1);
+        MaxClientConfig first = MaxClientConfig.builder().uploadLimits(limits.build()).build();
+        MaxClientConfig second = MaxClientConfig.builder().uploadLimits(limits.maxImageBytes(2).build()).build();
+
+        assertThat(first.uploadLimits().maxImageBytes()).isOne();
+        assertThat(second.uploadLimits().maxImageBytes()).isEqualTo(2);
+        assertThat(first.uploadLimits().maxFileBytes()).isEqualTo(UploadLimits.defaults().maxFileBytes());
+    }
+
+    @Test
+    void rejectsMissingUploadLimits() {
+        assertThatThrownBy(() -> MaxClientConfig.builder().uploadLimits(null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new MaxClientConfig("https://custom.api.ru",
+                Duration.ofSeconds(5), Duration.ofSeconds(60), Duration.ofSeconds(30),
+                3, true, 30, null, Duration.ZERO, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("uploadLimits");
     }
 
     @Test
