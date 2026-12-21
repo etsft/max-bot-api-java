@@ -1,0 +1,8 @@
+{
+  "text": "Tomorrow",
+  "attachments": [],
+  "link": {"type": "reply", "mid": "mid.original"},
+  "notify": false,
+  "format": "html",
+  "scheduled_at": 1800000000000
+}

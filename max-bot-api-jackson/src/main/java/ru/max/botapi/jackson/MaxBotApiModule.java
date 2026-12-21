@@ -24,6 +24,7 @@ import ru.max.botapi.model.Button;
 import ru.max.botapi.model.ChatPatch;
 import ru.max.botapi.model.FileUploadedInfo;
 import ru.max.botapi.model.NewMessageBody;
+import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.PinMessageBody;
 import ru.max.botapi.model.Update;
 import ru.max.botapi.model.UpdateList;
@@ -70,6 +71,7 @@ public class MaxBotApiModule extends SimpleModule {
         super.setupModule(context);
 
         context.setMixIn(NewMessageBody.class, NotifyFieldMixIn.class);
+        context.setMixIn(NewScheduledMessageBody.class, NotifyFieldMixIn.class);
         context.setMixIn(PinMessageBody.class, NotifyFieldMixIn.class);
         context.setMixIn(ChatPatch.class, NotifyFieldMixIn.class);
         context.setMixIn(FileUploadedInfo.class, FileUploadedInfoMixIn.class);

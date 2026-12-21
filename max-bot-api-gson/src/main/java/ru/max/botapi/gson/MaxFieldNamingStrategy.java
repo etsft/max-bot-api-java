@@ -25,6 +25,7 @@ import com.google.gson.FieldNamingStrategy;
 import ru.max.botapi.model.ChatPatch;
 import ru.max.botapi.model.FileUploadedInfo;
 import ru.max.botapi.model.NewMessageBody;
+import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.PinMessageBody;
 import ru.max.botapi.model.VideoUrls;
 
@@ -46,6 +47,7 @@ final class MaxFieldNamingStrategy implements FieldNamingStrategy {
 
     private static final Map<Class<?>, Map<String, String>> OVERRIDES = Map.of(
             NewMessageBody.class, Map.of("notifyRecipients", "notify"),
+            NewScheduledMessageBody.class, Map.of("notifyRecipients", "notify"),
             PinMessageBody.class, Map.of("notifyRecipients", "notify"),
             ChatPatch.class, Map.of("notifyRecipients", "notify"),
             FileUploadedInfo.class, Map.of("fileId", "fileId"),

@@ -49,8 +49,10 @@ import ru.max.botapi.model.Message;
 import ru.max.botapi.model.MessageList;
 import ru.max.botapi.model.MessageStat;
 import ru.max.botapi.model.NewMessageBody;
+import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.PhotoAttachmentRequestPayload;
 import ru.max.botapi.model.PinMessageBody;
+import ru.max.botapi.model.ScheduledMessage;
 import ru.max.botapi.model.SenderAction;
 import ru.max.botapi.model.SimpleQueryResult;
 import ru.max.botapi.model.TextFormat;
@@ -88,6 +90,8 @@ class SerializerParityTest {
                 fixture("chat.json", Chat.class),
                 fixture("message.json", Message.class),
                 fixture("message-with-attachments.json", Message.class),
+                fixture("scheduled-message.json", ScheduledMessage.class),
+                fixture("new-scheduled-message-body.json", NewScheduledMessageBody.class),
                 fixture("new-message-body.json", NewMessageBody.class),
                 fixture("simple-result-failure.json", SimpleQueryResult.class),
                 fixture("attachments/audio.json", Attachment.class),
@@ -421,6 +425,22 @@ class SerializerParityTest {
                     .satisfies(m -> assertThat(m.permissions()).containsExactly(ChatPermission.WRITE));
             MessageList messages = serializer.deserialize("{\"messages\":[null]}", MessageList.class);
             assertThat(messages.messages()).isEmpty();
+        }
+    }
+
+    @Test
+    void scheduledMessageFieldsRoundTrip() {
+        for (MaxSerializer serializer : List.of(JACKSON, GSON)) {
+            String request = loadFixture("new-scheduled-message-body.json");
+            var body = serializer.deserialize(request, NewScheduledMessageBody.class);
+            assertThat(body.notifyRecipients()).isFalse();
+            assertThat(body.scheduledAt()).isEqualTo(1800000000000L);
+            assertThatJson(serializer.serialize(body)).isEqualTo(request);
+
+            String response = loadFixture("scheduled-message.json");
+            var message = serializer.deserialize(response, ScheduledMessage.class);
+            assertThat(message.scheduledAt()).isEqualTo(body.scheduledAt());
+            assertThatJson(serializer.serialize(message)).isEqualTo(response);
         }
     }
 
