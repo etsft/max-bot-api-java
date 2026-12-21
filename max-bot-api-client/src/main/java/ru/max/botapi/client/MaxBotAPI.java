@@ -39,6 +39,8 @@ import ru.max.botapi.client.queries.GetMessageByIdQuery;
 import ru.max.botapi.client.queries.GetMessagesQuery;
 import ru.max.botapi.client.queries.GetMyInfoQuery;
 import ru.max.botapi.client.queries.GetPinnedMessageQuery;
+import ru.max.botapi.client.queries.GetScheduledMessageByIdQuery;
+import ru.max.botapi.client.queries.GetScheduledMessagesQuery;
 import ru.max.botapi.client.queries.GetSubscriptionsQuery;
 import ru.max.botapi.client.queries.GetUpdatesQuery;
 import ru.max.botapi.client.queries.GetUploadUrlQuery;
@@ -429,6 +431,27 @@ public class MaxBotAPI implements AutoCloseable {
      */
     public DeleteMessageQuery deleteMessage(String messageId) {
         return new DeleteMessageQuery(client, messageId);
+    }
+
+    // ===== Scheduled messages =====
+
+    /**
+     * Retrieves scheduled messages by chat or by message identifiers.
+     *
+     * @return a {@link GetScheduledMessagesQuery}
+     */
+    public GetScheduledMessagesQuery getScheduledMessages() {
+        return new GetScheduledMessagesQuery(client);
+    }
+
+    /**
+     * Retrieves one scheduled message.
+     *
+     * @param messageId the message identifier
+     * @return a {@link GetScheduledMessageByIdQuery}
+     */
+    public GetScheduledMessageByIdQuery getScheduledMessageById(String messageId) {
+        return new GetScheduledMessageByIdQuery(client, messageId);
     }
 
     // ===== Comments =====

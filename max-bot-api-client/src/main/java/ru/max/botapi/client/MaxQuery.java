@@ -123,7 +123,17 @@ public abstract class MaxQuery<T> {
         return body;
     }
 
+    /**
+     * Checks the completed query before serialization, on the calling thread for both
+     * {@link #execute()} and {@link #enqueue()}. Subclasses may reject incompatible parameters.
+     *
+     * @throws IllegalStateException if the query is incomplete or inconsistent
+     */
+    protected void validateRequest() {
+    }
+
     private MaxRequest buildRequest() {
+        validateRequest();
         return new MaxRequest(
                 method,
                 path,
