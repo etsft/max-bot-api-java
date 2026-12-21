@@ -19,8 +19,11 @@ package ru.max.botapi.client;
 import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
@@ -32,6 +35,7 @@ import ru.max.botapi.model.FileUploadedInfo;
 import ru.max.botapi.model.ImageUploadedInfo;
 import ru.max.botapi.model.MediaUploadedInfo;
 import ru.max.botapi.model.UploadEndpoint;
+import ru.max.botapi.model.UploadType;
 import ru.max.botapi.testsupport.TestSerializers;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -249,6 +253,156 @@ class MaxUploadAPITest {
                     .isInstanceOf(MaxClientException.class)
                     .hasMessageContaining("retval");
         }
+    }
+
+    // ===== Upload limits =====
+
+    @Test
+    void clientAppliesTypeSpecificLimitsBeforeSending(WireMockRuntimeInfo wmInfo, @TempDir Path dir)
+            throws IOException {
+        UploadLimits limits = UploadLimits.builder()
+                .maxFileBytes(1).maxImageBytes(2).maxAudioBytes(3).maxVideoBytes(4).build();
+        MaxClientConfig config = MaxClientConfig.builder().uploadLimits(limits).build();
+        UploadEndpoint endpoint = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/upload", "token");
+        Path path = Files.write(dir.resolve("file"), new byte[5]);
+
+        try (MaxBotAPI api = MaxBotAPI.create("token", config);
+                MaxUploadAPI uploads = api.uploads()) {
+            assertThatThrownBy(() -> uploads.uploadFile(endpoint, new byte[2], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 1");
+            assertThatThrownBy(() -> uploads.uploadImage(endpoint, new byte[3], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 2");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.AUDIO, new byte[4], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 3");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.VIDEO, new byte[5], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 4");
+
+            assertThatThrownBy(() -> uploads.uploadFile(endpoint, path.toFile()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 1");
+            assertThatThrownBy(() -> uploads.uploadImage(endpoint, path.toFile()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 2");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.AUDIO, path.toFile()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 3");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.VIDEO, path, "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 4");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, path.toFile()))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 4");
+        }
+        verify(0, postRequestedFor(urlPathEqualTo("/upload")));
+    }
+
+    @Test
+    void rejectsOversizeSparseFileUsingLongSizeBeforeBuildingRequest(@TempDir Path dir) throws IOException {
+        Path path = dir.resolve("large.bin");
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.WRITE,
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.SPARSE)) {
+            channel.write(ByteBuffer.wrap(new byte[1]), 4_294_967_296L);
+        }
+        UploadEndpoint endpoint = new UploadEndpoint("invalid URL", null);
+        try (MaxUploadAPI uploads = new MaxUploadAPI(TestSerializers.create())) {
+            assertThatThrownBy(() -> uploads.uploadFile(endpoint, path, "large.bin"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("4294967297").hasMessageContaining("4294967296");
+        }
+    }
+
+    @Test
+    void countsRawUnicodeCodePointsIncludingExtensionBeforeEscaping(WireMockRuntimeInfo wmInfo, @TempDir Path dir)
+            throws IOException {
+        stubFor(post(urlPathEqualTo("/upload"))
+                .willReturn(aResponse().withBody("{\"fileId\": 1, \"token\": \"t\"}")));
+        UploadEndpoint endpoint = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/upload", "token");
+        String name = "x".repeat(192) + "🚀\"\r\n.txt";
+        Path path = Files.writeString(dir.resolve("file"), "x");
+        try (MaxUploadAPI uploads = new MaxUploadAPI(TestSerializers.create())) {
+            uploads.uploadFile(endpoint, new byte[1], name);
+            assertThatThrownBy(() -> uploads.uploadImage(endpoint, path, name + "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("201");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, new byte[1], name + "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("201");
+        }
+        verify(1, postRequestedFor(urlPathEqualTo("/upload")));
+        verify(postRequestedFor(urlPathEqualTo("/upload"))
+                .withRequestBody(containing("%22%0D%0A.txt")));
+    }
+
+    @Test
+    void fileAndImageLimitsExcludeMultipartHeaders(WireMockRuntimeInfo wmInfo, @TempDir Path dir)
+            throws IOException {
+        stubFor(post(urlPathEqualTo("/file"))
+                .willReturn(aResponse().withBody("{\"fileId\": 1, \"token\": \"t\"}")));
+        stubFor(post(urlPathEqualTo("/image"))
+                .willReturn(aResponse().withBody("{\"photos\": {}}")));
+        UploadEndpoint file = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/file", null);
+        UploadEndpoint image = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/image", null);
+        UploadLimits limits = UploadLimits.builder().maxFileBytes(1).maxImageBytes(2).build();
+        Path path = Files.write(dir.resolve("img"), new byte[2]);
+
+        try (MaxUploadAPI uploads = uploadsWith(limits)) {
+            assertThat(uploads.uploadFile(file, new byte[1], "x").token()).isEqualTo("t");
+            assertThat(uploads.uploadImage(image, path.toFile()).photos()).isEmpty();
+        }
+    }
+
+    @Test
+    void mediaAcceptsExactPayloadLimitsAndUsesEndpointToken(WireMockRuntimeInfo wmInfo, @TempDir Path dir)
+            throws IOException {
+        stubFor(post(urlPathEqualTo("/upload")).willReturn(aResponse().withBody("<retval>1</retval>")));
+        UploadEndpoint endpoint = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/upload", "token");
+        UploadLimits limits = UploadLimits.builder().maxVideoBytes(2).maxAudioBytes(3).build();
+        Path path = Files.writeString(dir.resolve("x"), "abc");
+
+        try (MaxUploadAPI uploads = uploadsWith(limits)) {
+            assertThat(uploads.uploadMedia(endpoint, UploadType.VIDEO, new byte[2], "x").retval()).isOne();
+            assertThat(uploads.uploadMedia(endpoint, UploadType.AUDIO, path.toFile()).token()).isEqualTo("token");
+            assertThat(uploads.uploadMedia(endpoint, path, "x").retval()).isOne();
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, new byte[4], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("limit 3");
+        }
+        verify(3, postRequestedFor(urlPathEqualTo("/upload")));
+        verify(2, postRequestedFor(urlPathEqualTo("/upload")).withRequestBody(containing("abc")));
+    }
+
+    @Test
+    void genericMediaIsUnlimitedIfEitherLimitIsZero(WireMockRuntimeInfo wmInfo) {
+        stubFor(post(urlPathEqualTo("/upload")).willReturn(aResponse().withBody("<retval>1</retval>")));
+        UploadEndpoint endpoint = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/upload", "token");
+        UploadLimits noAudio = UploadLimits.builder().maxAudioBytes(0).maxVideoBytes(1)
+                .maxFilenameCodePoints(0).build();
+        UploadLimits noVideo = UploadLimits.builder().maxAudioBytes(1).maxVideoBytes(0)
+                .maxFilenameCodePoints(1).build();
+
+        try (MaxUploadAPI first = uploadsWith(noAudio);
+                MaxUploadAPI second = uploadsWith(noVideo)) {
+            first.uploadMedia(endpoint, new byte[2], "x".repeat(201));
+            second.uploadMedia(endpoint, new byte[2], "x");
+            assertThatThrownBy(() -> first.uploadMedia(endpoint, UploadType.VIDEO, new byte[2], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("bytes");
+            assertThatThrownBy(() -> second.uploadMedia(endpoint, UploadType.VIDEO, new byte[2], "xx"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("code points");
+        }
+        verify(2, postRequestedFor(urlPathEqualTo("/upload")));
+    }
+
+    @Test
+    void typedMediaRequiresAudioOrVideoAndToken(WireMockRuntimeInfo wmInfo) {
+        UploadEndpoint endpoint = new UploadEndpoint(wmInfo.getHttpBaseUrl() + "/upload", "token");
+        UploadEndpoint missingToken = new UploadEndpoint(endpoint.url(), null);
+        try (MaxUploadAPI uploads = new MaxUploadAPI(TestSerializers.create())) {
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.IMAGE, new byte[1], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("AUDIO or VIDEO");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, UploadType.FILE, Path.of("missing"), "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("AUDIO or VIDEO");
+            assertThatThrownBy(() -> uploads.uploadMedia(endpoint, null, new byte[1], "x"))
+                    .isInstanceOf(NullPointerException.class).hasMessageContaining("type");
+            assertThatThrownBy(() -> uploads.uploadMedia(missingToken, UploadType.AUDIO, new byte[1], "x"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("token");
+        }
+        verify(0, postRequestedFor(urlPathEqualTo("/upload")));
+    }
+
+    private static MaxUploadAPI uploadsWith(UploadLimits limits) {
+        return new MaxUploadAPI(TestSerializers.create(), MaxClientConfig.builder().uploadLimits(limits).build());
     }
 
     // ===== Common =====

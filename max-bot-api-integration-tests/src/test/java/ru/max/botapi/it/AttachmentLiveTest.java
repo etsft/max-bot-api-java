@@ -121,7 +121,7 @@ class AttachmentLiveTest extends LiveTestBase {
                         + "uploadMedia cannot proceed without one")
                 .isNotBlank();
 
-        MediaUploadedInfo info = uploads.uploadMedia(endpoint, video, video.getFileName().toString());
+        MediaUploadedInfo info = uploads.uploadMedia(endpoint, UploadType.VIDEO, video, video.getFileName().toString());
 
         assertThat(info.token()).isNotBlank();
         videoToken = info.token();
@@ -160,7 +160,7 @@ class AttachmentLiveTest extends LiveTestBase {
 
         assertThat(endpoint.token()).isNotBlank();
 
-        MediaUploadedInfo info = uploads.uploadMedia(endpoint, audio, audio.getFileName().toString());
+        MediaUploadedInfo info = uploads.uploadMedia(endpoint, UploadType.AUDIO, audio, audio.getFileName().toString());
 
         assertThat(info.token()).isNotBlank();
         send(new AudioAttachmentRequest(new MediaRequestPayload(info.token())), "audio");

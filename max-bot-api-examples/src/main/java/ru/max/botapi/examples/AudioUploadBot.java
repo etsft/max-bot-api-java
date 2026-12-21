@@ -117,9 +117,9 @@ public final class AudioUploadBot {
             // Step 1: Get upload URL
             UploadEndpoint endpoint = api.getUploadUrl(UploadType.AUDIO).execute();
 
-            // Step 2: Upload the audio; the response has no token, uploadMedia carries the
-            // endpoint's token forward
-            MediaUploadedInfo uploaded = uploadApi.uploadMedia(endpoint, audio,
+            // Step 2: Pass the same type to apply the audio size limit.
+            // The response has no token, so uploadMedia returns the endpoint's token.
+            MediaUploadedInfo uploaded = uploadApi.uploadMedia(endpoint, UploadType.AUDIO, audio,
                     audio.getFileName().toString());
 
             // Step 3: Send message with uploaded audio

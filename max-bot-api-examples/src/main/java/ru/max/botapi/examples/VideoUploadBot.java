@@ -117,9 +117,9 @@ public final class VideoUploadBot {
             // Step 1: Get upload URL
             UploadEndpoint endpoint = api.getUploadUrl(UploadType.VIDEO).execute();
 
-            // Step 2: Upload the video; the response has no token, uploadMedia carries the
-            // endpoint's token forward
-            MediaUploadedInfo uploaded = uploadApi.uploadMedia(endpoint, video,
+            // Step 2: Pass the same type to apply the video size limit.
+            // The response has no token, so uploadMedia returns the endpoint's token.
+            MediaUploadedInfo uploaded = uploadApi.uploadMedia(endpoint, UploadType.VIDEO, video,
                     video.getFileName().toString());
 
             // Step 3: Send message with uploaded video

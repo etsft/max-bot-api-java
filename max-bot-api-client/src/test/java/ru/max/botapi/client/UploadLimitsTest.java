@@ -84,4 +84,43 @@ class UploadLimitsTest {
         assertThatThrownBy(() -> UploadLimits.builder().maxAudioDuration(null).build())
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("maxAudioDuration");
     }
+
+    @Test
+    void imageDimensionsHaveIndependentInclusiveBounds() {
+        UploadLimits limits = UploadLimits.builder().maxImageWidth(12).maxImageHeight(34).build();
+        limits.validateImageDimensions(12, 34);
+        assertThatThrownBy(() -> limits.validateImageDimensions(13, 34))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("width");
+        assertThatThrownBy(() -> limits.validateImageDimensions(12, 35))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("height");
+
+        UploadLimits noWidth = UploadLimits.builder().maxImageWidth(0).build();
+        noWidth.validateImageDimensions(Integer.MAX_VALUE, 7680);
+        assertThatThrownBy(() -> noWidth.validateImageDimensions(1, 7681))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("height");
+        UploadLimits.builder().maxImageHeight(0).build().validateImageDimensions(7680, Integer.MAX_VALUE);
+    }
+
+    @Test
+    void audioDurationIsCheckedWithoutRounding() {
+        UploadLimits limits = UploadLimits.defaults();
+        limits.validateAudioDuration(Duration.ZERO);
+        limits.validateAudioDuration(Duration.ofHours(1));
+        assertThatThrownBy(() -> limits.validateAudioDuration(Duration.ofHours(1).plusNanos(1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("duration");
+        UploadLimits.builder().maxAudioDuration(Duration.ZERO).build().validateAudioDuration(Duration.ofDays(1));
+    }
+
+    @Test
+    void rejectsInvalidMetadata() {
+        UploadLimits limits = UploadLimits.defaults();
+        assertThatThrownBy(() -> limits.validateImageDimensions(-1, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> limits.validateImageDimensions(1, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> limits.validateAudioDuration(Duration.ofNanos(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> limits.validateAudioDuration(null))
+                .isInstanceOf(NullPointerException.class);
+    }
 }

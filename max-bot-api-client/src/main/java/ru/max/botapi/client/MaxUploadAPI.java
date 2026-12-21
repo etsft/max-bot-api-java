@@ -38,6 +38,7 @@ import ru.max.botapi.model.FileUploadedInfo;
 import ru.max.botapi.model.ImageUploadedInfo;
 import ru.max.botapi.model.MediaUploadedInfo;
 import ru.max.botapi.model.UploadEndpoint;
+import ru.max.botapi.model.UploadType;
 
 /**
  * Provides file upload functionality to MAX platform upload endpoints.
@@ -57,6 +58,16 @@ import ru.max.botapi.model.UploadEndpoint;
  *       no token; the attachment token must come from {@link UploadEndpoint#token()}.
  *       Use {@link #uploadMedia(UploadEndpoint, Path, String)} or one of its overloads.</li>
  * </ul>
+ *
+ * <p>Uploads check the payload size and original filename (including its extension) against
+ * {@link MaxClientConfig#uploadLimits()} before sending a request. An exceeded limit causes
+ * {@link IllegalArgumentException}. The client does not decode media. To check known metadata
+ * directly, use {@link UploadLimits#validateImageDimensions(int, int)} or
+ * {@link UploadLimits#validateAudioDuration(Duration)}.</p>
+ *
+ * <p>For audio and video, pass the same {@link UploadType} used to obtain the endpoint.
+ * Overloads without a type apply the larger of the audio and video limits, or no size limit
+ * when either is disabled.</p>
  *
  * <p>File-based uploads stream the file content directly from disk using
  * {@link HttpRequest.BodyPublishers#ofFile(Path)} without loading the entire file into
@@ -100,6 +111,7 @@ public class MaxUploadAPI implements AutoCloseable {
     private final HttpClient httpClient;
     private final MaxSerializer serializer;
     private final Duration uploadTimeout;
+    private final UploadLimits limits;
 
     /**
      * Creates a {@code MaxUploadAPI} using the serializer of the highest-priority
@@ -147,6 +159,7 @@ public class MaxUploadAPI implements AutoCloseable {
     public MaxUploadAPI(MaxSerializer serializer, MaxClientConfig config, Duration uploadTimeout) {
         this.serializer = Objects.requireNonNull(serializer, "serializer must not be null");
         Objects.requireNonNull(config, "config must not be null");
+        this.limits = config.uploadLimits();
         this.uploadTimeout = Objects.requireNonNull(uploadTimeout, "uploadTimeout must not be null");
         if (uploadTimeout.isNegative() || uploadTimeout.isZero()) {
             throw new IllegalArgumentException("uploadTimeout must be positive, got: " + uploadTimeout);
@@ -173,11 +186,12 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param filename the filename to advertise in the multipart Content-Disposition;
      *                 must not be {@code null}
      * @return the parsed JSON response containing {@code fileId} and {@code token}
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs or the server returns a non-2xx status
      */
     public FileUploadedInfo uploadFile(UploadEndpoint endpoint, Path filePath, String filename) {
         Objects.requireNonNull(endpoint, "endpoint must not be null");
-        String body = transferFromFile(endpoint.url(), filePath, filename);
+        String body = transfer(endpoint.url(), limits.maxFileBytes(), ofFileSafe(filePath), filename);
         return serializer.deserialize(body, FileUploadedInfo.class);
     }
 
@@ -187,6 +201,7 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param endpoint the upload endpoint; must not be {@code null}
      * @param file     the file to upload; must not be {@code null}
      * @return the parsed JSON response
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs
      */
     public FileUploadedInfo uploadFile(UploadEndpoint endpoint, File file) {
@@ -203,11 +218,12 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param data     the file bytes; must not be {@code null}
      * @param filename the filename to advertise in the multipart form; must not be {@code null}
      * @return the parsed JSON response
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs
      */
     public FileUploadedInfo uploadFile(UploadEndpoint endpoint, byte[] data, String filename) {
         Objects.requireNonNull(endpoint, "endpoint must not be null");
-        String body = transferFromBytes(endpoint.url(), data, filename);
+        String body = transfer(endpoint.url(), limits.maxFileBytes(), ofBytes(data), filename);
         return serializer.deserialize(body, FileUploadedInfo.class);
     }
 
@@ -221,11 +237,12 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param filePath the path of the file to upload; must not be {@code null}
      * @param filename the filename to advertise; must not be {@code null}
      * @return the parsed JSON response containing the {@code photos} map
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs or the server returns a non-2xx status
      */
     public ImageUploadedInfo uploadImage(UploadEndpoint endpoint, Path filePath, String filename) {
         Objects.requireNonNull(endpoint, "endpoint must not be null");
-        String body = transferFromFile(endpoint.url(), filePath, filename);
+        String body = transfer(endpoint.url(), limits.maxImageBytes(), ofFileSafe(filePath), filename);
         return serializer.deserialize(body, ImageUploadedInfo.class);
     }
 
@@ -235,6 +252,7 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param endpoint the upload endpoint; must not be {@code null}
      * @param file     the file to upload; must not be {@code null}
      * @return the parsed JSON response
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs
      */
     public ImageUploadedInfo uploadImage(UploadEndpoint endpoint, File file) {
@@ -249,53 +267,89 @@ public class MaxUploadAPI implements AutoCloseable {
      * @param data     the image bytes; must not be {@code null}
      * @param filename the filename to advertise; must not be {@code null}
      * @return the parsed JSON response
+     * @throws IllegalArgumentException if a configured upload limit is exceeded
      * @throws MaxClientException if an I/O error occurs
      */
     public ImageUploadedInfo uploadImage(UploadEndpoint endpoint, byte[] data, String filename) {
         Objects.requireNonNull(endpoint, "endpoint must not be null");
-        String body = transferFromBytes(endpoint.url(), data, filename);
+        String body = transfer(endpoint.url(), limits.maxImageBytes(), ofBytes(data), filename);
         return serializer.deserialize(body, ImageUploadedInfo.class);
     }
 
     // ===== VIDEO / AUDIO =====
 
     /**
-     * Uploads a file at the given {@link Path} to a {@code VIDEO} or {@code AUDIO} upload endpoint.
+     * Uploads a file from disk using the size limit for the specified media type.
      *
-     * <p>Unlike file/image uploads, the response carries no token; this method parses the
-     * {@code <retval>...</retval>} XML body and forwards
-     * {@link UploadEndpoint#token() endpoint.token()} as the attachment token. The endpoint
-     * therefore <strong>must</strong> have a non-null token.</p>
-     *
-     * @param endpoint the endpoint returned by {@code getUploadUrl(UploadType.VIDEO)} or
-     *                 {@code getUploadUrl(UploadType.AUDIO)}; must not be {@code null} and
-     *                 must have a non-null {@code token}
-     * @param filePath the path of the file to upload; must not be {@code null}
-     * @param filename the filename to advertise; must not be {@code null}
-     * @return a {@link MediaUploadedInfo} carrying the endpoint token and the parsed retval
-     * @throws MaxClientException       if an I/O error occurs or the server returns a non-2xx
-     *                                  status, or the XML body cannot be parsed
-     * @throws IllegalArgumentException if {@code endpoint.token()} is {@code null}
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param type {@link UploadType#AUDIO} or {@link UploadType#VIDEO}, as used to obtain the endpoint
+     * @param filePath the file to upload
+     * @param filename the filename to advertise
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the type is invalid, the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
      */
-    public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, Path filePath, String filename) {
-        Objects.requireNonNull(endpoint, "endpoint must not be null");
-        if (endpoint.token() == null) {
-            throw new IllegalArgumentException(
-                    "endpoint.token() must not be null for video/audio uploads — "
-                    + "the upload response carries no token, the attachment token comes "
-                    + "from the UploadEndpoint returned by POST /uploads.");
-        }
-        String body = transferFromFile(endpoint.url(), filePath, filename);
+    public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, UploadType type, Path filePath, String filename) {
+        String body = transfer(mediaUrl(endpoint), limits.maxMediaBytes(type), ofFileSafe(filePath), filename);
         return new MediaUploadedInfo(endpoint.token(), parseRetval(body));
     }
 
     /**
-     * Convenience overload accepting a {@link File} (delegates to the {@link Path} form).
+     * Uploads a file using the size limit for the specified media type.
      *
-     * @param endpoint the upload endpoint; must not be {@code null}
-     * @param file     the file to upload; must not be {@code null}
-     * @return the upload result
-     * @throws MaxClientException if an I/O error occurs
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param type {@link UploadType#AUDIO} or {@link UploadType#VIDEO}, as used to obtain the endpoint
+     * @param file the file to upload under its own name
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the type is invalid, the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
+     */
+    public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, UploadType type, File file) {
+        Objects.requireNonNull(file, "file must not be null");
+        return uploadMedia(endpoint, type, file.toPath(), file.getName());
+    }
+
+    /**
+     * Uploads in-memory data using the size limit for the specified media type.
+     *
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param type {@link UploadType#AUDIO} or {@link UploadType#VIDEO}, as used to obtain the endpoint
+     * @param data the media bytes
+     * @param filename the filename to advertise
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the type is invalid, the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
+     */
+    public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, UploadType type, byte[] data, String filename) {
+        String body = transfer(mediaUrl(endpoint), limits.maxMediaBytes(type), ofBytes(data), filename);
+        return new MediaUploadedInfo(endpoint.token(), parseRetval(body));
+    }
+
+    /**
+     * Uploads a file from disk using the larger of the audio and video size limits.
+     * If either size limit is disabled, this overload skips the size check.
+     *
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param filePath the file to upload
+     * @param filename the filename to advertise
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
+     */
+    public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, Path filePath, String filename) {
+        String body = transfer(mediaUrl(endpoint), limits.maxMediaBytes(), ofFileSafe(filePath), filename);
+        return new MediaUploadedInfo(endpoint.token(), parseRetval(body));
+    }
+
+    /**
+     * Uploads a file using the larger of the audio and video size limits.
+     * If either size limit is disabled, this overload skips the size check.
+     *
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param file the file to upload under its own name
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
      */
     public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, File file) {
         Objects.requireNonNull(file, "file must not be null");
@@ -303,21 +357,18 @@ public class MaxUploadAPI implements AutoCloseable {
     }
 
     /**
-     * Uploads in-memory data to a {@code VIDEO} or {@code AUDIO} upload endpoint.
+     * Uploads in-memory data using the larger of the audio and video size limits.
+     * If either size limit is disabled, this overload skips the size check.
      *
-     * @param endpoint the upload endpoint; must not be {@code null}
-     * @param data     the media bytes; must not be {@code null}
-     * @param filename the filename to advertise; must not be {@code null}
-     * @return the upload result
-     * @throws MaxClientException if an I/O error occurs
+     * @param endpoint the audio or video endpoint with a pre-assigned attachment token
+     * @param data the media bytes
+     * @param filename the filename to advertise
+     * @return the endpoint token and the parsed XML retval
+     * @throws IllegalArgumentException if the token is missing or a limit is exceeded
+     * @throws MaxClientException on upload failure or an invalid response
      */
     public MediaUploadedInfo uploadMedia(UploadEndpoint endpoint, byte[] data, String filename) {
-        Objects.requireNonNull(endpoint, "endpoint must not be null");
-        if (endpoint.token() == null) {
-            throw new IllegalArgumentException(
-                    "endpoint.token() must not be null for video/audio uploads.");
-        }
-        String body = transferFromBytes(endpoint.url(), data, filename);
+        String body = transfer(mediaUrl(endpoint), limits.maxMediaBytes(), ofBytes(data), filename);
         return new MediaUploadedInfo(endpoint.token(), parseRetval(body));
     }
 
@@ -352,19 +403,23 @@ public class MaxUploadAPI implements AutoCloseable {
 
     // ===== Internal transport helpers =====
 
-    /**
-     * Streams the file content to {@code uploadUrl} via multipart/form-data.
-     *
-     * @param uploadUrl target URL
-     * @param filePath  source file
-     * @param filename  filename advertised in Content-Disposition
-     * @return the response body as a string (may be JSON or XML depending on endpoint type)
-     * @throws MaxClientException on transport, I/O, or non-2xx HTTP errors
-     */
-    private String transferFromFile(String uploadUrl, Path filePath, String filename) {
-        Objects.requireNonNull(uploadUrl, "uploadUrl must not be null");
-        Objects.requireNonNull(filePath, "filePath must not be null");
-        Objects.requireNonNull(filename, "filename must not be null");
+    private static String mediaUrl(UploadEndpoint endpoint) {
+        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        if (endpoint.token() == null) {
+            throw new IllegalArgumentException(
+                    "endpoint.token() must not be null for video/audio uploads — "
+                    + "the upload response carries no token, the attachment token comes "
+                    + "from the UploadEndpoint returned by POST /uploads.");
+        }
+        return endpoint.url();
+    }
+
+    private static HttpRequest.BodyPublisher ofBytes(byte[] data) {
+        return HttpRequest.BodyPublishers.ofByteArray(Objects.requireNonNull(data, "data must not be null"));
+    }
+
+    private String transfer(String uploadUrl, long maxBytes, HttpRequest.BodyPublisher payload, String filename) {
+        limits.validateUpload(filename, payload.contentLength(), maxBytes);
 
         String boundary = newBoundary();
         byte[] partHeader = buildPartHeader(boundary, filename);
@@ -374,7 +429,7 @@ public class MaxUploadAPI implements AutoCloseable {
         // BodyPublishers.concat() (Java 21) sequences publishers without buffering.
         HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.concat(
                 HttpRequest.BodyPublishers.ofByteArray(partHeader),
-                ofFileSafe(filePath),
+                payload,
                 HttpRequest.BodyPublishers.ofByteArray(footer));
 
         HttpRequest request = HttpRequest.newBuilder()
@@ -382,33 +437,6 @@ public class MaxUploadAPI implements AutoCloseable {
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .timeout(uploadTimeout)
                 .POST(bodyPublisher)
-                .build();
-
-        return executeAndReadBody(request);
-    }
-
-    /**
-     * Sends in-memory bytes to {@code uploadUrl} via multipart/form-data.
-     *
-     * @param uploadUrl target URL
-     * @param data      payload bytes
-     * @param filename  filename advertised in Content-Disposition
-     * @return the response body as a string
-     * @throws MaxClientException on transport, I/O, or non-2xx HTTP errors
-     */
-    private String transferFromBytes(String uploadUrl, byte[] data, String filename) {
-        Objects.requireNonNull(uploadUrl, "uploadUrl must not be null");
-        Objects.requireNonNull(data, "data must not be null");
-        Objects.requireNonNull(filename, "filename must not be null");
-
-        String boundary = newBoundary();
-        byte[] multipartBody = buildMultipartBody(boundary, data, filename);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(uploadUrl))
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .timeout(uploadTimeout)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody))
                 .build();
 
         return executeAndReadBody(request);
@@ -476,6 +504,7 @@ public class MaxUploadAPI implements AutoCloseable {
      * as {@link MaxClientException}.
      */
     private static HttpRequest.BodyPublisher ofFileSafe(Path filePath) {
+        Objects.requireNonNull(filePath, "filePath must not be null");
         try {
             return HttpRequest.BodyPublishers.ofFile(filePath);
         } catch (IOException e) {
@@ -500,16 +529,5 @@ public class MaxUploadAPI implements AutoCloseable {
                 + "Content-Type: application/octet-stream" + CRLF
                 + CRLF;
         return header.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static byte[] buildMultipartBody(String boundary, byte[] data, String filename) {
-        byte[] header = buildPartHeader(boundary, filename);
-        byte[] footer = (CRLF + "--" + boundary + "--" + CRLF).getBytes(StandardCharsets.UTF_8);
-
-        byte[] result = new byte[header.length + data.length + footer.length];
-        System.arraycopy(header, 0, result, 0, header.length);
-        System.arraycopy(data, 0, result, header.length, data.length);
-        System.arraycopy(footer, 0, result, header.length + data.length, footer.length);
-        return result;
     }
 }

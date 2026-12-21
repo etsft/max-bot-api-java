@@ -19,6 +19,8 @@ package ru.max.botapi.client;
 import java.time.Duration;
 import java.util.Objects;
 
+import ru.max.botapi.model.UploadType;
+
 /**
  * Per-client limits for uploads. All limits are inclusive. A zero value (or
  * {@link Duration#ZERO}) disables just that check. Limits cannot be negative.
@@ -82,6 +84,63 @@ public record UploadLimits(
      */
     public static Builder builder() {
         return new Builder();
+    }
+
+    /**
+     * Checks caller-supplied image dimensions. The upload client does not decode images.
+     *
+     * @param width image width in pixels
+     * @param height image height in pixels
+     * @throws IllegalArgumentException if either dimension is non-positive or exceeds its limit
+     */
+    public void validateImageDimensions(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("Image width and height must be positive");
+        }
+        checkLimit("Image width in pixels", width, maxImageWidth);
+        checkLimit("Image height in pixels", height, maxImageHeight);
+    }
+
+    /**
+     * Checks a caller-supplied audio duration. The upload client does not decode audio.
+     *
+     * @param duration the audio duration
+     * @throws IllegalArgumentException if the duration is negative or exceeds its limit
+     */
+    public void validateAudioDuration(Duration duration) {
+        Objects.requireNonNull(duration, "duration must not be null");
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException("Audio duration must not be negative");
+        }
+        if (!maxAudioDuration.isZero() && duration.compareTo(maxAudioDuration) > 0) {
+            throw new IllegalArgumentException("Audio duration " + duration + " exceeds limit " + maxAudioDuration);
+        }
+    }
+
+    long maxMediaBytes(UploadType type) {
+        return switch (Objects.requireNonNull(type, "type must not be null")) {
+            case AUDIO -> maxAudioBytes;
+            case VIDEO -> maxVideoBytes;
+            default -> throw new IllegalArgumentException("Media upload type must be AUDIO or VIDEO");
+        };
+    }
+
+    long maxMediaBytes() {
+        // A generic upload must accept every size allowed for either media type.
+        return maxAudioBytes == 0 || maxVideoBytes == 0 ? 0 : Math.max(maxAudioBytes, maxVideoBytes);
+    }
+
+    void validateUpload(String filename, long size, long maxBytes) {
+        Objects.requireNonNull(filename, "filename must not be null");
+        checkLimit("Filename length in code points", filename.codePointCount(0, filename.length()),
+                maxFilenameCodePoints);
+        checkLimit("Upload size in bytes", size, maxBytes);
+    }
+
+    private static void checkLimit(String name, long value, long limit) {
+        if (limit > 0 && value > limit) {
+            throw new IllegalArgumentException(name + " " + value + " exceeds limit " + limit);
+        }
     }
 
     /** Builder for {@link UploadLimits}. */
