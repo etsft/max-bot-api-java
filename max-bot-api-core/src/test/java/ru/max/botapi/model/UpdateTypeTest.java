@@ -27,8 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UpdateTypeTest {
 
     @Test
-    void allValues_hasAll22KnownTypes() {
-        assertThat(UpdateType.values()).hasSize(22);
+    void allValues_hasAll26KnownTypes() {
+        assertThat(UpdateType.values()).hasSize(26);
     }
 
     @Test
@@ -54,6 +54,10 @@ class UpdateTypeTest {
         assertThat(UpdateType.DIALOG_REMOVED.value()).isEqualTo("dialog_removed");
         assertThat(UpdateType.COMMENT_CREATED.value()).isEqualTo("comment_created");
         assertThat(UpdateType.COMMENT_EDITED.value()).isEqualTo("comment_edited");
+        assertThat(UpdateType.SCHEDULED_MESSAGE_CREATED.value()).isEqualTo("scheduled_message_created");
+        assertThat(UpdateType.SCHEDULED_MESSAGE_EDITED.value()).isEqualTo("scheduled_message_edited");
+        assertThat(UpdateType.SCHEDULED_MESSAGE_REMOVED.value()).isEqualTo("scheduled_message_removed");
+        assertThat(UpdateType.SCHEDULED_MESSAGE_FAILED.value()).isEqualTo("scheduled_message_failed");
         assertThat(UpdateType.COMMENT_REMOVED.value()).isEqualTo("comment_removed");
     }
 
@@ -88,9 +92,9 @@ class UpdateTypeTest {
     }
 
     @Test
-    void allValuesStrings_hasAll22Values() {
+    void allValuesStrings_hasAll26Values() {
         Set<String> all = UpdateType.allValues();
-        assertThat(all).hasSize(22);
+        assertThat(all).hasSize(26);
         assertThat(all).contains(
                 "message_created", "message_callback", "message_edited",
                 "message_removed", "bot_added", "bot_removed",
@@ -98,7 +102,9 @@ class UpdateTypeTest {
                 "chat_title_changed", "message_construction_request",
                 "message_constructed", "message_chat_created",
                 "dialog_cleared", "dialog_muted", "dialog_unmuted", "dialog_removed",
-                "comment_created", "comment_edited", "comment_removed");
+                "comment_created", "comment_edited", "comment_removed",
+                "bot_admin_permissions_changed", "scheduled_message_created", "scheduled_message_edited",
+                "scheduled_message_removed", "scheduled_message_failed");
     }
 
     @Test

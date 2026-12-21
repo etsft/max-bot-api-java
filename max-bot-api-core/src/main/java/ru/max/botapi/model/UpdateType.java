@@ -122,7 +122,19 @@ public enum UpdateType {
     COMMENT_REMOVED("comment_removed"),
 
     /** The bot's administrator permissions in a chat changed (webhook only). */
-    BOT_ADMIN_PERMISSIONS_CHANGED("bot_admin_permissions_changed");
+    BOT_ADMIN_PERMISSIONS_CHANGED("bot_admin_permissions_changed"),
+
+    /** A channel message was scheduled (webhook). */
+    SCHEDULED_MESSAGE_CREATED("scheduled_message_created"),
+
+    /** A scheduled channel message was edited (webhook). */
+    SCHEDULED_MESSAGE_EDITED("scheduled_message_edited"),
+
+    /** A scheduled channel message was removed (webhook). */
+    SCHEDULED_MESSAGE_REMOVED("scheduled_message_removed"),
+
+    /** Delivery of a scheduled channel message failed (webhook). */
+    SCHEDULED_MESSAGE_FAILED("scheduled_message_failed");
 
     private final String value;
 

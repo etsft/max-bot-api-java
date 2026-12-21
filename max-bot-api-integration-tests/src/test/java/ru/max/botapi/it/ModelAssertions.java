@@ -37,6 +37,9 @@ import ru.max.botapi.model.MessageCallbackUpdate;
 import ru.max.botapi.model.MessageConstructedUpdate;
 import ru.max.botapi.model.MessageCreatedUpdate;
 import ru.max.botapi.model.MessageEditedUpdate;
+import ru.max.botapi.model.ScheduledMessage;
+import ru.max.botapi.model.ScheduledMessageCreatedUpdate;
+import ru.max.botapi.model.ScheduledMessageEditedUpdate;
 import ru.max.botapi.model.UnknownAttachment;
 import ru.max.botapi.model.UnknownButton;
 import ru.max.botapi.model.UnknownUpdate;
@@ -88,6 +91,8 @@ public final class ModelAssertions {
                     unknown.rawJson());
             case MessageCreatedUpdate u -> assertFullyMapped(u.message());
             case MessageEditedUpdate u -> assertFullyMapped(u.message());
+            case ScheduledMessageCreatedUpdate u -> assertFullyMapped(u.message());
+            case ScheduledMessageEditedUpdate u -> assertFullyMapped(u.message());
             case MessageConstructedUpdate u -> assertFullyMapped(u.message());
             case MessageCallbackUpdate u -> {
                 if (u.message() != null) {
@@ -106,12 +111,24 @@ public final class ModelAssertions {
      * @param message the deserialized message
      */
     public static void assertFullyMapped(Message message) {
+        assertMessageContent(message.body(), message.link());
+    }
+
+    /**
+     * Asserts that a scheduled message and any linked message were fully mapped.
+     *
+     * @param message the deserialized scheduled message
+     */
+    public static void assertFullyMapped(ScheduledMessage message) {
+        assertMessageContent(message.body(), message.link());
+    }
+
+    private static void assertMessageContent(MessageBody body, LinkedMessage link) {
         assertRecipientsFullyMapped();
         // A message that only forwards another one has no body of its own.
-        if (message.body() != null) {
-            assertFullyMapped(message.body());
+        if (body != null) {
+            assertFullyMapped(body);
         }
-        LinkedMessage link = message.link();
         if (link != null) {
             assertFullyMapped(link.message());
         }

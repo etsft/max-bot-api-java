@@ -156,17 +156,22 @@ class UpdateTest {
     }
 
     @Test
-    void exhaustiveSwitch_coversAll15Types() {
+    void exhaustiveSwitch_coversAllTypes() {
         var cb = new Callback(0L, "cb", null, USER);
         var cm = new ConstructedMessage(null, 0L, null, BODY);
         var chat = new Chat(1L, ChatType.CHAT, ChatStatus.ACTIVE, null,
                 null, 0L, 0, null, null, false, null, null, null, null, null, null);
 
+        var scheduled = new ScheduledMessage(USER, RECIPIENT, 100L, null, BODY, null, null, 150L);
         Update[] all = {
                 new MessageCreatedUpdate(0, MSG, null),
                 new MessageCallbackUpdate(0, cb, null, null),
                 new MessageEditedUpdate(0, MSG),
                 new MessageRemovedUpdate(0, "m", 1, 1, null),
+                new ScheduledMessageCreatedUpdate(0, scheduled, "en"),
+                new ScheduledMessageEditedUpdate(0, scheduled),
+                new ScheduledMessageRemovedUpdate(0, "m", 1, 1),
+                new ScheduledMessageFailedUpdate(0, "m", 1, 1, 1),
                 new BotAddedUpdate(0, 1, USER, false),
                 new BotRemovedUpdate(0, 1, USER, false),
                 new UserAddedUpdate(0, 1, USER, null, false),
@@ -188,7 +193,7 @@ class UpdateTest {
                 new UnknownUpdate("x", 0, "{}")
         };
 
-        assertThat(all).hasSize(23);
+        assertThat(all).hasSize(Update.class.getPermittedSubclasses().length);
 
         for (Update upd : all) {
             String desc = switch (upd) {
@@ -196,6 +201,10 @@ class UpdateTest {
                 case MessageCallbackUpdate u -> u.updateType();
                 case MessageEditedUpdate u -> u.updateType();
                 case MessageRemovedUpdate u -> u.updateType();
+                case ScheduledMessageCreatedUpdate u -> u.updateType();
+                case ScheduledMessageEditedUpdate u -> u.updateType();
+                case ScheduledMessageRemovedUpdate u -> u.updateType();
+                case ScheduledMessageFailedUpdate u -> u.updateType();
                 case BotAddedUpdate u -> u.updateType();
                 case BotRemovedUpdate u -> u.updateType();
                 case UserAddedUpdate u -> u.updateType();

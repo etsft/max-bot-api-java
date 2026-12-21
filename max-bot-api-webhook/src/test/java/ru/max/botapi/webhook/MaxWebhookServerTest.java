@@ -48,6 +48,7 @@ import ru.max.botapi.model.BotAddedUpdate;
 import ru.max.botapi.model.BotAdminPermissionsChangedUpdate;
 import ru.max.botapi.model.BotRemovedUpdate;
 import ru.max.botapi.model.MessageCreatedUpdate;
+import ru.max.botapi.model.ScheduledMessageFailedUpdate;
 import ru.max.botapi.model.Update;
 import ru.max.botapi.testsupport.TestSerializers;
 
@@ -260,11 +261,31 @@ class MaxWebhookServerTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void deliversScheduledMessageFailureToHandler() throws Exception {
+        var received = new CopyOnWriteArrayList<Update>();
+        server = MaxWebhookServer.builder()
+                .handler(received::add)
+                .serializer(TestSerializers.create())
+                .port(0)
+                .build();
+        server.start();
+
+        var response = postUpdate(loadFixture("updates/scheduled-message-failed.json"));
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(received).containsExactly(new ScheduledMessageFailedUpdate(
+                1799999900000L, "mid.scheduled", -42, 17, 1));
+    }
+
     private HttpResponse<String> postUpdate() throws Exception {
+        return postUpdate(UPDATE_JSON);
+    }
+
+    private HttpResponse<String> postUpdate(String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl() + "/webhook"))
                 .header("Content-Type", CONTENT_JSON)
-                .POST(HttpRequest.BodyPublishers.ofString(UPDATE_JSON))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }

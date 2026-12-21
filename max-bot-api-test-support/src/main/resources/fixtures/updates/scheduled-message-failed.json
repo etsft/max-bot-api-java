@@ -1,0 +1,8 @@
+{
+  "update_type": "scheduled_message_failed",
+  "timestamp": 1799999900000,
+  "message_id": "mid.scheduled",
+  "chat_id": -42,
+  "user_id": 17,
+  "reason": 1
+}

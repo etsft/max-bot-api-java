@@ -53,6 +53,10 @@ import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.PhotoAttachmentRequestPayload;
 import ru.max.botapi.model.PinMessageBody;
 import ru.max.botapi.model.ScheduledMessage;
+import ru.max.botapi.model.ScheduledMessageCreatedUpdate;
+import ru.max.botapi.model.ScheduledMessageEditedUpdate;
+import ru.max.botapi.model.ScheduledMessageFailedUpdate;
+import ru.max.botapi.model.ScheduledMessageRemovedUpdate;
 import ru.max.botapi.model.SenderAction;
 import ru.max.botapi.model.SimpleQueryResult;
 import ru.max.botapi.model.TextFormat;
@@ -126,6 +130,10 @@ class SerializerParityTest {
                 fixture("updates/message-created.json", Update.class),
                 fixture("updates/message-edited.json", Update.class),
                 fixture("updates/message-removed.json", Update.class),
+                fixture("updates/scheduled-message-created.json", Update.class),
+                fixture("updates/scheduled-message-edited.json", Update.class),
+                fixture("updates/scheduled-message-removed.json", Update.class),
+                fixture("updates/scheduled-message-failed.json", Update.class),
                 fixture("updates/unknown-update.json", Update.class),
                 fixture("updates/user-added.json", Update.class),
                 fixture("updates/user-removed.json", Update.class));
@@ -441,6 +449,38 @@ class SerializerParityTest {
             var message = serializer.deserialize(response, ScheduledMessage.class);
             assertThat(message.scheduledAt()).isEqualTo(body.scheduledAt());
             assertThatJson(serializer.serialize(message)).isEqualTo(response);
+        }
+    }
+
+    @Test
+    void scheduledUpdatesResolveToConcreteTypes() {
+        for (MaxSerializer serializer : List.of(JACKSON, GSON)) {
+            var created = serializer.deserialize(loadFixture("updates/scheduled-message-created.json"), Update.class);
+            assertThat(created).isInstanceOfSatisfying(ScheduledMessageCreatedUpdate.class, event -> {
+                assertThat(event.userLocale()).isEqualTo("ru");
+                assertThat(event.message().scheduledAt()).isEqualTo(1800000000000L);
+            });
+            var edited = serializer.deserialize(loadFixture("updates/scheduled-message-edited.json"), Update.class);
+            assertThat(edited).isInstanceOfSatisfying(ScheduledMessageEditedUpdate.class, event ->
+                    assertThat(event.message().scheduledAt()).isNull());
+            var removed = serializer.deserialize(loadFixture("updates/scheduled-message-removed.json"), Update.class);
+            assertThat(removed).isEqualTo(new ScheduledMessageRemovedUpdate(1799999900000L, "mid.scheduled", -42, 17));
+            var failed = serializer.deserialize(loadFixture("updates/scheduled-message-failed.json"), Update.class);
+            assertThat(failed).isEqualTo(new ScheduledMessageFailedUpdate(1799999900000L, "mid.scheduled", -42, 17, 1));
+        }
+    }
+
+    @Test
+    void scheduledFailureReasonMayBeUnknownOrAbsent() {
+        String json = """
+                {"update_type":"scheduled_message_failed","timestamp":1,"message_id":"m",
+                 "chat_id":-42,"user_id":17%s}
+                """;
+        for (MaxSerializer serializer : List.of(JACKSON, GSON)) {
+            assertThat(serializer.deserialize(json.formatted(""), Update.class))
+                    .isEqualTo(new ScheduledMessageFailedUpdate(1, "m", -42, 17, null));
+            assertThat(serializer.deserialize(json.formatted(",\"reason\":42"), Update.class))
+                    .isEqualTo(new ScheduledMessageFailedUpdate(1, "m", -42, 17, 42));
         }
     }
 

@@ -1,0 +1,16 @@
+{
+  "update_type": "scheduled_message_edited",
+  "timestamp": 1799999900000,
+  "message": {
+    "recipient": {
+      "chat_id": -42,
+      "chat_type": "channel"
+    },
+    "timestamp": 1799999900000,
+    "body": {
+      "mid": "mid.scheduled",
+      "seq": 17,
+      "text": "Tomorrow"
+    }
+  }
+}

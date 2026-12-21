@@ -44,6 +44,7 @@ import ru.max.botapi.model.MessageList;
 import ru.max.botapi.model.NewMessageBody;
 import ru.max.botapi.model.NewMessageLink;
 import ru.max.botapi.model.PinMessageBody;
+import ru.max.botapi.model.ScheduledMessageFailedUpdate;
 import ru.max.botapi.model.SendMessageResult;
 import ru.max.botapi.model.SenderAction;
 import ru.max.botapi.model.SimpleQueryResult;
@@ -59,6 +60,7 @@ import ru.max.botapi.testsupport.TestSerializers;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
@@ -70,6 +72,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import static ru.max.botapi.testsupport.FixtureLoader.loadFixture;
 
 /**
  * Additional WireMock integration tests for {@link MaxBotAPI} — covers
@@ -389,6 +393,30 @@ class AdditionalIntegrationTest {
 
         assertThat(list.updates()).isEmpty();
         assertThat(list.marker()).isNull();
+    }
+
+    @Test
+    void scheduledMessageUpdateFiltersUseApiNames() {
+        stubFor(post(urlPathEqualTo("/subscriptions"))
+                .withRequestBody(equalToJson("""
+                        {"url":"https://example.com/webhook","update_types":[
+                            "scheduled_message_created","scheduled_message_edited",
+                            "scheduled_message_removed","scheduled_message_failed"]}
+                        """))
+                .willReturn(aResponse().withBody("{\"success\":true}")));
+        var types = List.of(UpdateType.SCHEDULED_MESSAGE_CREATED, UpdateType.SCHEDULED_MESSAGE_EDITED,
+                UpdateType.SCHEDULED_MESSAGE_REMOVED, UpdateType.SCHEDULED_MESSAGE_FAILED);
+        var body = new SubscriptionRequestBody("https://example.com/webhook", types, null);
+        assertThat(api.subscribe(body).execute().success()).isTrue();
+
+        // The client can request and decode the event. This filter does not guarantee delivery.
+        String event = loadFixture("updates/scheduled-message-failed.json");
+        stubFor(get(urlPathEqualTo("/updates"))
+                .withQueryParam("types", equalTo("scheduled_message_failed"))
+                .willReturn(aResponse().withBody("{\"updates\":[" + event + "]}")));
+        var updates = api.getUpdates().types(Set.of(UpdateType.SCHEDULED_MESSAGE_FAILED)).execute();
+        assertThat(updates.updates()).containsExactly(
+                new ScheduledMessageFailedUpdate(1799999900000L, "mid.scheduled", -42, 17, 1));
     }
 
     // ===== Subscription Tests =====

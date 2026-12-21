@@ -31,7 +31,9 @@ public sealed interface Update permits
         MessageConstructedUpdate, MessageChatCreatedUpdate,
         DialogClearedUpdate, DialogMutedUpdate, DialogUnmutedUpdate,
         DialogRemovedUpdate, CommentCreatedUpdate, CommentEditedUpdate,
-        CommentRemovedUpdate, BotAdminPermissionsChangedUpdate, UnknownUpdate {
+        CommentRemovedUpdate, BotAdminPermissionsChangedUpdate,
+        ScheduledMessageCreatedUpdate, ScheduledMessageEditedUpdate,
+        ScheduledMessageRemovedUpdate, ScheduledMessageFailedUpdate, UnknownUpdate {
 
     /**
      * Returns the update type discriminator string.

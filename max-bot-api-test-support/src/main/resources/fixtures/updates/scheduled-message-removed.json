@@ -1,0 +1,7 @@
+{
+  "update_type": "scheduled_message_removed",
+  "timestamp": 1799999900000,
+  "message_id": "mid.scheduled",
+  "chat_id": -42,
+  "user_id": 17
+}
