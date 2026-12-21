@@ -132,6 +132,15 @@ public abstract class MaxQuery<T> {
     protected void validateRequest() {
     }
 
+    /**
+     * Supplies additional headers once per execution. Automatic retries reuse these headers.
+     *
+     * @return additional HTTP request headers
+     */
+    protected Map<String, String> requestHeaders() {
+        return Map.of();
+    }
+
     private MaxRequest buildRequest() {
         validateRequest();
         return new MaxRequest(
@@ -139,7 +148,7 @@ public abstract class MaxQuery<T> {
                 path,
                 Map.copyOf(queryParams),
                 client.serialize(body),
-                Map.of()
+                requestHeaders()
         );
     }
 }

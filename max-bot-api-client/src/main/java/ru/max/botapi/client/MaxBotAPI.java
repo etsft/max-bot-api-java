@@ -52,6 +52,7 @@ import ru.max.botapi.client.queries.RemoveMemberQuery;
 import ru.max.botapi.client.queries.SendActionQuery;
 import ru.max.botapi.client.queries.SendCommentQuery;
 import ru.max.botapi.client.queries.SendMessageQuery;
+import ru.max.botapi.client.queries.SendScheduledMessageQuery;
 import ru.max.botapi.client.queries.SubscribeQuery;
 import ru.max.botapi.client.queries.UnpinMessageQuery;
 import ru.max.botapi.client.queries.UnsubscribeQuery;
@@ -64,6 +65,7 @@ import ru.max.botapi.model.ChatAdminsList;
 import ru.max.botapi.model.ChatPatch;
 import ru.max.botapi.model.NewCommentBody;
 import ru.max.botapi.model.NewMessageBody;
+import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.PinMessageBody;
 import ru.max.botapi.model.SubscriptionRequestBody;
 import ru.max.botapi.model.UploadType;
@@ -452,6 +454,16 @@ public class MaxBotAPI implements AutoCloseable {
      */
     public GetScheduledMessageByIdQuery getScheduledMessageById(String messageId) {
         return new GetScheduledMessageByIdQuery(client, messageId);
+    }
+
+    /**
+     * Schedules delivery of a message to a chat or user.
+     *
+     * @param body the message and its scheduled delivery time in epoch milliseconds
+     * @return a {@link SendScheduledMessageQuery}
+     */
+    public SendScheduledMessageQuery sendScheduledMessage(NewScheduledMessageBody body) {
+        return new SendScheduledMessageQuery(client, body);
     }
 
     // ===== Comments =====

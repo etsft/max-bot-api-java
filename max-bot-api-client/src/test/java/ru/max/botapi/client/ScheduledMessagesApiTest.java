@@ -18,6 +18,7 @@ package ru.max.botapi.client;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
@@ -25,16 +26,23 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import ru.max.botapi.model.NewMessageBody;
+import ru.max.botapi.model.NewScheduledMessageBody;
 import ru.max.botapi.model.ScheduledMessage;
 import ru.max.botapi.testsupport.TestSerializers;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -49,6 +57,10 @@ class ScheduledMessagesApiTest {
 
     private static final String PATH = "/scheduled-messages";
     private static final String MESSAGE = loadFixture("scheduled-message.json");
+    private static final String SEND_RESULT = "{\"message\":" + MESSAGE + "}";
+    private static final String KEY_HEADER = "Idempotency-key";
+    private static final NewScheduledMessageBody BODY = NewScheduledMessageBody.from(
+            NewMessageBody.text("Tomorrow").withNotify(false), 1800000000000L);
     private static final String TOKEN = "test-token";
 
     private JdkHttpMaxTransportClient transport;
@@ -149,5 +161,84 @@ class ScheduledMessagesApiTest {
                     assertThat(error.statusCode()).isEqualTo(404);
                     assertThat(error.errorCode()).isEqualTo("message.not.found");
                 });
+    }
+
+    @Test
+    void schedulesForChatWithFreshKeyPerExecution() {
+        stubFor(post(urlPathEqualTo(PATH))
+                .withHeader("Authorization", equalTo(TOKEN))
+                .withQueryParam("chat_id", equalTo("-42"))
+                .withQueryParam("disable_link_preview", equalTo("true"))
+                .withRequestBody(equalToJson("""
+                        {"text":"Tomorrow","notify":false,"scheduled_at":1800000000000}
+                        """))
+                .willReturn(aResponse().withBody(SEND_RESULT)));
+
+        var query = api.sendScheduledMessage(BODY).chatId(-42).disableLinkPreview(true);
+        assertThat(query.execute().message().body().mid()).isEqualTo("mid.scheduled");
+        assertThat(query.enqueue().join().message().scheduledAt()).isEqualTo(1800000000000L);
+
+        assertThat(sentKeys()).hasSize(2).doesNotHaveDuplicates().allSatisfy(key -> {
+            assertThat(key.version()).isEqualTo(4);
+            assertThat(key.variant()).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void schedulesForUserWithExplicitKeyAcrossExecutions() {
+        UUID key = UUID.randomUUID();
+        stubFor(post(urlPathEqualTo(PATH))
+                .withQueryParam("user_id", equalTo("17"))
+                .withHeader(KEY_HEADER, equalTo(key.toString()))
+                .willReturn(aResponse().withBody(SEND_RESULT)));
+
+        var query = api.sendScheduledMessage(BODY).userId(17).idempotencyKey(key);
+        query.enqueue().join();
+        query.execute();
+        assertThat(sentKeys()).containsExactly(key, key);
+    }
+
+    @Test
+    void retriesRateLimitedPostWithTheSameKey() {
+        stubFor(post(urlPathEqualTo(PATH)).inScenario("rate limit")
+                .whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "0"))
+                .willSetStateTo("ready"));
+        stubFor(post(urlPathEqualTo(PATH)).inScenario("rate limit")
+                .whenScenarioStateIs("ready")
+                .willReturn(aResponse().withBody(SEND_RESULT)));
+
+        api.sendScheduledMessage(BODY).chatId(-42).enqueue().join();
+        var keys = sentKeys();
+        assertThat(keys).hasSize(2).containsOnly(keys.getFirst());
+    }
+
+    @Test
+    void doesNotRetryPostOnServiceUnavailable() {
+        stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(503)));
+        assertThatThrownBy(() -> api.sendScheduledMessage(BODY).chatId(-42).execute())
+                .isInstanceOfSatisfying(MaxApiException.class, error -> assertThat(error.statusCode()).isEqualTo(503));
+        verify(1, postRequestedFor(urlPathEqualTo(PATH)));
+    }
+
+    @Test
+    void rejectsInvalidRecipientOrKeyBeforeDispatch() {
+        assertThatNullPointerException().isThrownBy(() -> api.sendScheduledMessage(null));
+        var query = api.sendScheduledMessage(BODY);
+        assertThatNullPointerException().isThrownBy(() -> query.idempotencyKey(null));
+        assertThatIllegalArgumentException().isThrownBy(() -> query.idempotencyKey(new UUID(0, 0)));
+        assertThatIllegalArgumentException().isThrownBy(() -> query.idempotencyKey(new UUID(0x4000, 0)));
+        assertThatIllegalStateException().isThrownBy(query::execute);
+        assertThatIllegalStateException().isThrownBy(query::enqueue);
+        query.userId(17).chatId(-42);
+        assertThatIllegalStateException().isThrownBy(query::execute);
+        assertThatIllegalStateException().isThrownBy(query::enqueue);
+        verify(0, postRequestedFor(urlPathEqualTo(PATH)));
+    }
+
+    private static List<UUID> sentKeys() {
+        return findAll(postRequestedFor(urlPathEqualTo(PATH))).stream()
+                .map(request -> UUID.fromString(request.getHeader(KEY_HEADER)))
+                .toList();
     }
 }
