@@ -23,13 +23,13 @@ import java.util.Objects;
  *
  * @param timestamp event timestamp (epoch millis)
  * @param chatId    chat where the bot was removed
- * @param user      the user who removed the bot
+ * @param user      the user who removed the bot, or {@code null} if omitted for a channel
  * @param isChannel {@code true} if removed from a channel
  */
 public record BotRemovedUpdate(
         long timestamp,
         long chatId,
-        User user,
+        @Nullable User user,
         boolean isChannel
 ) implements Update {
 
@@ -42,9 +42,11 @@ public record BotRemovedUpdate(
     /**
      * Creates a BotRemovedUpdate.
      *
-     * @param user must not be {@code null}
+     * @param user required unless {@code isChannel} is true
      */
     public BotRemovedUpdate {
-        Objects.requireNonNull(user, "user must not be null");
+        if (!isChannel) {
+            Objects.requireNonNull(user, "user must not be null");
+        }
     }
 }

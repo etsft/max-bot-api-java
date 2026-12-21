@@ -21,6 +21,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 /**
  * Tests for the Update sealed hierarchy — construction and exhaustive switch.
@@ -77,6 +78,16 @@ class UpdateTest {
         var upd = new BotRemovedUpdate(600L, 1L, USER, true);
         assertThat(upd.updateType()).isEqualTo("bot_removed");
         assertThat(upd.isChannel()).isTrue();
+    }
+
+    @Test
+    void botMembershipRequiresUserOnlyInChats() {
+        assertThat(new BotAddedUpdate(1L, 2L, null, true).user()).isNull();
+        assertThat(new BotRemovedUpdate(1L, 2L, null, true).user()).isNull();
+        assertThat(new BotAddedUpdate(1L, 2L, USER, true).user()).isSameAs(USER);
+        assertThat(new BotRemovedUpdate(1L, 2L, USER, true).user()).isSameAs(USER);
+        assertThatNullPointerException().isThrownBy(() -> new BotAddedUpdate(1L, 2L, null, false));
+        assertThatNullPointerException().isThrownBy(() -> new BotRemovedUpdate(1L, 2L, null, false));
     }
 
     @Test

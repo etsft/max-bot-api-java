@@ -27,12 +27,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import ru.max.botapi.client.JdkHttpMaxTransportClient;
 import ru.max.botapi.client.MaxBotAPI;
@@ -40,6 +44,9 @@ import ru.max.botapi.client.MaxClient;
 import ru.max.botapi.client.MaxClientConfig;
 import ru.max.botapi.client.MaxOperationFailedException;
 import ru.max.botapi.core.MaxSerializer;
+import ru.max.botapi.model.BotAddedUpdate;
+import ru.max.botapi.model.BotRemovedUpdate;
+import ru.max.botapi.model.MessageCreatedUpdate;
 import ru.max.botapi.model.Update;
 import ru.max.botapi.testsupport.TestSerializers;
 
@@ -95,8 +102,16 @@ class MaxWebhookServerTest {
         }
     }
 
-    @Test
-    void receivesUpdateFromPost() throws Exception {
+    static Stream<Arguments> webhookUpdates() {
+        return Stream.of(
+                Arguments.of(UPDATE_JSON, MessageCreatedUpdate.class),
+                Arguments.of(loadFixture("updates/bot-added-channel.json"), BotAddedUpdate.class),
+                Arguments.of(loadFixture("updates/bot-removed-channel.json"), BotRemovedUpdate.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("webhookUpdates")
+    void receivesUpdateFromPost(String json, Class<? extends Update> expectedType) throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         CopyOnWriteArrayList<Update> received = new CopyOnWriteArrayList<>();
 
@@ -113,7 +128,7 @@ class MaxWebhookServerTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl() + "/webhook"))
                 .header("Content-Type", CONTENT_JSON)
-                .POST(HttpRequest.BodyPublishers.ofString(UPDATE_JSON))
+                .POST(HttpRequest.BodyPublishers.ofString(json))
                 .build();
 
         HttpResponse<String> response = httpClient.send(request,
@@ -124,6 +139,7 @@ class MaxWebhookServerTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(handlerCalled).isTrue();
         assertThat(received).hasSize(1);
+        assertThat(received.getFirst()).isInstanceOf(expectedType);
     }
 
     @Test

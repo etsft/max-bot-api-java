@@ -112,6 +112,8 @@ class SerializerParityTest {
                 fixture("buttons/unknown-button.json", Button.class),
                 fixture("updates/bot-added.json", Update.class),
                 fixture("updates/bot-removed.json", Update.class),
+                fixture("updates/bot-added-channel.json", Update.class),
+                fixture("updates/bot-removed-channel.json", Update.class),
                 fixture("updates/bot-started.json", Update.class),
                 fixture("updates/bot-stopped.json", Update.class),
                 fixture("updates/chat-title-changed.json", Update.class),

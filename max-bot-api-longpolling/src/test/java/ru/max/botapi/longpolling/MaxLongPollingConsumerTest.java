@@ -35,6 +35,8 @@ import ru.max.botapi.client.MaxBotAPI;
 import ru.max.botapi.client.MaxClient;
 import ru.max.botapi.client.MaxClientConfig;
 import ru.max.botapi.core.MaxSerializer;
+import ru.max.botapi.model.BotAddedUpdate;
+import ru.max.botapi.model.BotRemovedUpdate;
 import ru.max.botapi.model.BotStartedUpdate;
 import ru.max.botapi.model.UnknownUpdate;
 import ru.max.botapi.model.Update;
@@ -201,6 +203,8 @@ class MaxLongPollingConsumerTest {
                                       "timestamp": 1700002000000,
                                       "user_locale": "ru"
                                     },
+                                    {"update_type":"bot_added","timestamp":1,"chat_id":6,"is_channel":true},
+                                    {"update_type":"bot_removed","timestamp":2,"chat_id":6,"is_channel":true},
                                     {
                                       "update_type": "bot_started",
                                       "timestamp": 1700001000000,
@@ -222,7 +226,7 @@ class MaxLongPollingConsumerTest {
                 .pollTimeout(1)
                 .handler(update -> {
                     received.add(update);
-                    if (received.size() >= 4) {
+                    if (received.size() >= 8) {
                         secondPollLatch.countDown();
                     }
                 })
@@ -236,7 +240,9 @@ class MaxLongPollingConsumerTest {
         assertThat(consumer.getMarker()).isEqualTo(4242L);
         assertThat(received.get(0)).isInstanceOf(UnknownUpdate.class);
         assertThat(received.get(0).updateType()).isEqualTo("message_created");
-        assertThat(received.get(1)).isInstanceOf(BotStartedUpdate.class);
+        assertThat(received.get(1)).isEqualTo(new BotAddedUpdate(1L, 6L, null, true));
+        assertThat(received.get(2)).isEqualTo(new BotRemovedUpdate(2L, 6L, null, true));
+        assertThat(received.get(3)).isInstanceOf(BotStartedUpdate.class);
         // The latch fires while the second poll's batch is handled, and the second poll is the
         // first one that carries the marker. Only that one request is guaranteed to have been
         // made by now: a third may or may not reach the server before stop() takes effect.

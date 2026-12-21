@@ -23,13 +23,13 @@ import java.util.Objects;
  *
  * @param timestamp event timestamp (epoch millis)
  * @param chatId    chat where the bot was added
- * @param user      the user who added the bot
+ * @param user      the user who added the bot, or {@code null} if omitted for a channel
  * @param isChannel {@code true} if added to a channel
  */
 public record BotAddedUpdate(
         long timestamp,
         long chatId,
-        User user,
+        @Nullable User user,
         boolean isChannel
 ) implements Update {
 
@@ -42,9 +42,11 @@ public record BotAddedUpdate(
     /**
      * Creates a BotAddedUpdate.
      *
-     * @param user must not be {@code null}
+     * @param user required unless {@code isChannel} is true
      */
     public BotAddedUpdate {
-        Objects.requireNonNull(user, "user must not be null");
+        if (!isChannel) {
+            Objects.requireNonNull(user, "user must not be null");
+        }
     }
 }

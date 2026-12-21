@@ -85,6 +85,7 @@ import ru.max.botapi.model.UnknownAttachmentRequest;
 import ru.max.botapi.model.UnknownButton;
 import ru.max.botapi.model.UnknownUpdate;
 import ru.max.botapi.model.Update;
+import ru.max.botapi.model.UpdateList;
 import ru.max.botapi.model.User;
 import ru.max.botapi.model.UserAddedUpdate;
 import ru.max.botapi.model.UserRemovedUpdate;
@@ -230,6 +231,49 @@ class GsonMaxSerializerTest {
         void botRemoved() {
             Update update = serializer.deserialize(loadFixture("updates/bot-removed.json"), Update.class);
             assertThat(update).isInstanceOf(BotRemovedUpdate.class);
+        }
+
+        @Test
+        void channelMembershipWithoutUser() {
+            assertThat(serializer.deserialize(loadFixture("updates/bot-added-channel.json"), Update.class))
+                    .isEqualTo(new BotAddedUpdate(1700001400000L, 50001L, null, true));
+            assertThat(serializer.deserialize(loadFixture("updates/bot-removed-channel.json"), Update.class))
+                    .isEqualTo(new BotRemovedUpdate(1700001500000L, 50001L, null, true));
+        }
+
+        @Test
+        void legacyChannelMembershipKeepsUser() {
+            String json = """
+                    {"update_type":"%s","timestamp":1,"chat_id":5,"is_channel":true,
+                     "user":{"user_id":99001,"name":"John Doe","is_bot":false}}
+                    """;
+            User user = new User(99001L, "John Doe", null, null, null, false, null);
+            assertThat(serializer.deserialize(json.formatted("bot_added"), Update.class))
+                    .isEqualTo(new BotAddedUpdate(1L, 5L, user, true));
+            assertThat(serializer.deserialize(json.formatted("bot_removed"), Update.class))
+                    .isEqualTo(new BotRemovedUpdate(1L, 5L, user, true));
+        }
+
+        @Test
+        void missingUserInChatFallsBackWithoutLosingChannelUpdatesOrMarker() {
+            String json = """
+                    {"updates":[
+                      {"update_type":"bot_added","timestamp":1,"chat_id":5,"is_channel":false},
+                      {"update_type":"bot_added","timestamp":2,"chat_id":6,"is_channel":true,"user":null},
+                      {"update_type":"bot_removed","timestamp":3,"chat_id":5,"is_channel":false,"user":null},
+                      {"update_type":"bot_removed","timestamp":4,"chat_id":6,"is_channel":true,"user":null},
+                      {"update_type":"bot_removed","timestamp":5,"chat_id":5,"is_channel":false},
+                      {"update_type":"bot_added","timestamp":6,"chat_id":5,"is_channel":false,"user":null}
+                    ],"marker":123}
+                    """;
+            UpdateList batch = serializer.deserialize(json, UpdateList.class);
+            assertThat(batch.marker()).isEqualTo(123L);
+            assertThat(batch.updates()).hasSize(6);
+            assertThat(batch.updates().get(1)).isEqualTo(new BotAddedUpdate(2L, 6L, null, true));
+            assertThat(batch.updates().get(3)).isEqualTo(new BotRemovedUpdate(4L, 6L, null, true));
+            assertThat(batch.updates()).filteredOn(UnknownUpdate.class::isInstance)
+                    .extracting(Update::updateType)
+                    .containsExactly("bot_added", "bot_removed", "bot_removed", "bot_added");
         }
 
         @Test
